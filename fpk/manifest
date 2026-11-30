@@ -1,0 +1,17 @@
+appname               = sitestation
+version               = 0.0.0
+display_name          = 站点管理
+desc                  = 给 fnOS 用的证书和站点管理。<br/> · 证书：通过 DNS 验证向 Let's Encrypt 申请证书，支持泛域名，自动续期；支持阿里云、腾讯云（DNSPod）、Cloudflare；也可以导入已有证书或创建自签证书；<br/> · 反向代理：把域名转发到 NAS 或局域网里的服务，证书按域名自动匹配，可开启 HTTP 跳转和 HSTS；<br/> · 静态目录：把 NAS 上的一个目录作为网站提供，可显示目录列表；<br/> · 从 fnOS 桌面打开，不单独登录；谁能使用由 fnOS 的应用访问权限决定；<br/> · 基于 Caddy 的原生应用，无需 Docker，常驻进程不以 root 运行。
+platform              = x86
+source                = thirdparty
+maintainer            = 徐徐啊
+maintainer_url        = https://github.com/mrxxaxx/sitestation
+distributor           = 徐徐啊
+distributor_url       = https://github.com/mrxxaxx/sitestation
+helpurl               = https://github.com/mrxxaxx/sitestation
+os_min_version        = 1.2.1102
+ctl_stop              = true
+checkport             = false
+desktop_uidir         = ui
+desktop_applaunchname = sitestation.main
+micro_app             = true

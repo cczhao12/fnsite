@@ -1,0 +1,85 @@
+// Package fnos 是 fnOS 平台的适配层：通过统一网关接入，socket 只接受网关（root）连接。
+package fnos
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+
+	"sitestation/internal/platform"
+)
+
+const (
+	appName    = "sitestation"
+	socketName = "app.sock"
+	// gatewayUID 是统一网关（trim_http_cgi）连接 socket 时的 uid，实测为 root。
+	gatewayUID = 0
+)
+
+type FnOS struct {
+	appDest string
+	dataDir string
+	logFile string
+}
+
+func New() (*FnOS, error) {
+	f := &FnOS{
+		appDest: os.Getenv("TRIM_APPDEST"),
+		dataDir: os.Getenv("TRIM_PKGVAR"),
+		logFile: os.Getenv("TRIM_TEMP_LOGFILE"),
+	}
+	if f.appDest == "" || f.dataDir == "" {
+		return nil, errors.New("缺少 TRIM_APPDEST 或 TRIM_PKGVAR，需要由 fnOS 应用中心启动")
+	}
+	return f, nil
+}
+
+func (f *FnOS) DataDir() string  { return f.dataDir }
+func (f *FnOS) BasePath() string { return "/app/" + appName }
+
+// Listen：网关链路是 nginx(www-data) → trim_http_cgi(root) → app.sock，实测对端 uid 0。
+// socket 权限放开让网关能连，访问控制靠只接受 root 对端；root 本可直接读应用数据，放行不降低安全性。
+func (f *FnOS) Listen() (net.Listener, error) {
+	path := filepath.Join(f.appDest, socketName)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("清理旧 socket 失败：%w", err)
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, fmt.Errorf("监听 %s 失败：%w", path, err)
+	}
+	if err := os.Chmod(path, 0o666); err != nil {
+		ln.Close()
+		return nil, fmt.Errorf("设置 socket 权限失败：%w", err)
+	}
+	return &peerFilter{Listener: ln, allowUID: gatewayUID}, nil
+}
+
+// Identify：X-Trim-* 头由网关覆盖、伪造不了，且已过应用访问权限检查；缺头说明没经过网关，拒绝。
+func (f *FnOS) Identify(r *http.Request) (platform.User, error) {
+	u := platform.User{
+		ID:    r.Header.Get("X-Trim-Userid"),
+		Name:  r.Header.Get("X-Trim-Username"),
+		Admin: r.Header.Get("X-Trim-Isadmin") == "true",
+	}
+	if u.ID == "" || u.Name == "" {
+		return platform.User{}, errors.New("请求缺少统一网关注入的用户信息")
+	}
+	return u, nil
+}
+
+// ReportStartupError 写入 TRIM_TEMP_LOGFILE，fnOS 会把内容展示给用户。
+func (f *FnOS) ReportStartupError(err error) {
+	if f.logFile == "" {
+		return
+	}
+	fh, e := os.OpenFile(f.logFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if e != nil {
+		return
+	}
+	defer fh.Close()
+	fmt.Fprintln(fh, err.Error())
+}

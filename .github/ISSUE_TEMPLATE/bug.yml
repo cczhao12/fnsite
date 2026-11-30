@@ -1,0 +1,53 @@
+name: 问题反馈
+description: 功能不正常、报错、证书申请失败等
+labels: [bug]
+body:
+  - type: input
+    id: app-version
+    attributes:
+      label: 站点管理版本
+      description: 应用“关于”页里可以看到
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: fnos-version
+    attributes:
+      label: fnOS 版本
+      description: fnOS 的系统设置里可以看到
+      placeholder: 1.2.1102
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: DNS 服务商
+      description: 和证书申请有关时选择
+      options:
+        - 不涉及
+        - 阿里云
+        - 腾讯云（DNSPod）
+        - Cloudflare
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述
+      description: 看到了什么，期望是什么
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开……
+        2. 点击……
+        3. 出现……
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志
+      description: 应用“日志”页里出错前后的记录。提交前请删掉不想公开的域名、IP 等内容。
+      render: text

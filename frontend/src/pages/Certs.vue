@@ -1,0 +1,544 @@
+<script setup lang="ts">
+import { ElMessageBox } from 'element-plus'
+import { computed, ref } from 'vue'
+import { api, type Certificate, type Credential } from '../api'
+import CredForm from '../components/CredForm.vue'
+import Empty from '../components/Empty.vue'
+import Icon from '../components/Icon.vue'
+import Modal from '../components/Modal.vue'
+import Status from '../components/Status.vue'
+import { T } from '../i18n'
+import { certCovers, usable } from '../lib/cert'
+import { caName, certSourceSub, certStatus, expireText, fmtTime, maskKey, siteAddr } from '../lib/view'
+import { certChoices } from '../lib/certopts'
+import { hostError } from '../lib/validate'
+import { certById, certTab, credById, data, errText, openCert, openSite, providerById, refresh, run } from '../store'
+
+const C = T.certs
+const providerName = (id: string) => providerById.value.get(id)?.name ?? id
+
+const filter = ref<'all' | 'acme' | 'upload' | 'self'>('all')
+const selCert = ref('')
+const certRows = computed(() => data.certs.filter((c) => filter.value === 'all' || c.source === filter.value))
+const cur = computed(() => data.certs.find((c) => c.id === selCert.value))
+
+function pickCert(c: Certificate) {
+  selCert.value = selCert.value === c.id ? '' : c.id
+}
+
+async function renew() {
+  const c = cur.value
+  if (!c) return
+  if (await run(() => api.renewCert(c.id), C.retryStarted)) await refresh()
+}
+
+const exportOpen = ref(false)
+const exporting = ref(false)
+function openExport() {
+  exportOpen.value = true
+}
+async function doExport() {
+  const c = cur.value
+  if (!c) return
+  exporting.value = true
+  try {
+    const blob = await api.exportCert(c.id)
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${c.names[0].replace('*', 'wildcard')}.zip`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    exportOpen.value = false
+    await refresh()
+  } catch (e) {
+    ElMessageBox.alert(errText(e))
+  }
+  exporting.value = false
+}
+
+function siteLabel(id: string) {
+  const s = data.sites.find((x) => x.id === id)
+  return s ? siteAddr(s) : id
+}
+
+function onOp(cmd: 'retry' | 'export' | 'delete') {
+  if (cmd === 'retry') renew()
+  else if (cmd === 'export') openExport()
+  else delOpen.value = true
+}
+
+const assignOpen = ref(false)
+const assigning = ref(false)
+const assignSel = ref<Record<string, string>>({})
+const httpsSites = computed(() => data.sites.filter((s) => s.proto === 'https'))
+function openAssign() {
+  assignSel.value = Object.fromEntries(httpsSites.value.map((s) => [s.id, s.cert_id || 'auto']))
+  assignOpen.value = true
+}
+async function saveAssign() {
+  const changed = httpsSites.value.filter((s) => (assignSel.value[s.id] === 'auto' ? '' : assignSel.value[s.id]) !== s.cert_id)
+  if (!changed.length) {
+    assignOpen.value = false
+    return
+  }
+  assigning.value = true
+  const ok = await run(async () => {
+    for (const s of changed) {
+      const { issues: _issues, ...input } = s
+      await api.saveSite({ ...input, cert_id: assignSel.value[s.id] === 'auto' ? '' : assignSel.value[s.id] })
+    }
+  }, C.assignDone(changed.length))
+  assigning.value = false
+  await refresh()
+  if (ok) assignOpen.value = false
+}
+
+const delOpen = ref(false)
+const impact = computed(() => {
+  const c = cur.value
+  if (!c) return { revert: [] as string[], lose: [] as string[] }
+  const revert = data.sites.filter((s) => s.cert_id === c.id).map((s) => s.host)
+  const lose = data.sites
+    .filter((s) => s.proto === 'https' && certCovers(c, s.host))
+    .filter((s) => !data.certs.some((o) => o.id !== c.id && usable(o) && certCovers(o, s.host)))
+    .map((s) => s.host)
+  return { revert, lose }
+})
+async function doDelete() {
+  const c = cur.value
+  if (!c) return
+  if (await run(() => api.deleteCert(c.id), T.common.deleted)) {
+    delOpen.value = false
+    selCert.value = ''
+    await refresh()
+  }
+}
+
+const selCred = ref('')
+const curCred = computed(() => data.creds.find((c) => c.id === selCred.value))
+const credOpen = ref(false)
+const editing = ref<Credential | undefined>()
+const credForm = ref<InstanceType<typeof CredForm>>()
+const savingCred = ref(false)
+const testingId = ref('')
+
+function pickCred(c: Credential) {
+  selCred.value = selCred.value === c.id ? '' : c.id
+}
+function openCred(c?: Credential) {
+  editing.value = c
+  credOpen.value = true
+}
+async function saveCred() {
+  const input = credForm.value?.validate()
+  if (!input) return
+  savingCred.value = true
+  if (await run(() => api.saveCredential(input), T.credDlg.saved(input.name))) {
+    credOpen.value = false
+    await refresh()
+  }
+  savingCred.value = false
+}
+async function testCred(c: Credential) {
+  testingId.value = c.id
+  await run(() => api.testCredential({ id: c.id, name: c.name, provider: c.provider, values: c.values }))
+  testingId.value = ''
+  await refresh()
+}
+async function deleteCred(c: Credential) {
+  if (c.used_by.length) {
+    ElMessageBox.alert(T.creds.inUse(c.used_by.map((id) => certById.value.get(id)?.names[0] ?? id).join('、')), T.creds.remove, { confirmButtonText: T.common.ok })
+    return
+  }
+  try {
+    await ElMessageBox.confirm(T.creds.removeConfirm(c.name), T.creds.remove, {
+      confirmButtonText: T.common.delete,
+      cancelButtonText: T.common.cancel,
+      confirmButtonClass: 'el-button--danger',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  if (await run(() => api.deleteCredential(c.id), T.common.deleted)) {
+    selCred.value = ''
+    await refresh()
+  }
+}
+function credKey(c: Credential): string {
+  const p = providerById.value.get(c.provider)
+  // 优先显示非机密字段；只有机密字段时（Cloudflare 的 Token）显示它打码后的样子
+  const fld = p?.fields.find((f) => !f.secret) ?? p?.fields[0]
+  return fld && c.values[fld.key] ? maskKey(c.values[fld.key]) : T.creds.keySaved
+}
+</script>
+
+<template>
+  <section class="page">
+    <div class="ptabs">
+      <span :class="{ on: certTab === 'certs' }" @click="certTab = 'certs'">{{ C.tabCerts }}<em>{{ data.certs.length }}</em></span>
+      <span :class="{ on: certTab === 'creds' }" @click="certTab = 'creds'">{{ C.tabCreds }}<em>{{ data.creds.length }}</em></span>
+    </div>
+
+    <template v-if="certTab === 'certs'">
+      <template v-if="data.certs.length">
+        <div class="bar">
+          <button class="btn" @click="openCert()"><Icon name="plus" />{{ C.add }}</button>
+          <el-dropdown trigger="click" :disabled="!cur" @command="onOp">
+            <button class="btn" :disabled="!cur">{{ C.ops }} ▾</button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <!-- 未到期的证书由 Caddy 在到期前自动续期，这里只提供失败后的立即重试 -->
+                <el-dropdown-item command="retry" :disabled="cur?.state !== 'failed'">{{ C.retry }}</el-dropdown-item>
+                <el-dropdown-item command="export" :disabled="!cur?.not_after">{{ C.export }}</el-dropdown-item>
+                <el-dropdown-item command="delete" divided>{{ C.remove }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <button class="btn" @click="openAssign">{{ C.assign }}</button>
+          <span class="vsep" />
+          <div class="pills">
+            <span :class="{ on: filter === 'all' }" @click="filter = 'all'">{{ C.filterAll }}</span>
+            <span :class="{ on: filter === 'acme' }" @click="filter = 'acme'">{{ C.filterAcme }}</span>
+            <span :class="{ on: filter === 'upload' }" @click="filter = 'upload'">{{ C.filterUpload }}</span>
+            <span :class="{ on: filter === 'self' }" @click="filter = 'self'">{{ C.filterSelf }}</span>
+          </div>
+        </div>
+        <div class="scroll">
+          <div class="clist">
+            <div v-for="c in certRows" :key="c.id" class="ci" :class="{ sel: selCert === c.id }">
+              <div class="chd" @click="pickCert(c)">
+                <span class="lock" :class="certStatus(c).dot"><Icon name="cert" /></span>
+                <div class="cmain">
+                  <div class="cl1">
+                    <span class="mono nm">{{ c.names[0] }}</span>
+                    <span v-if="c.names.length > 1" class="more">+{{ c.names.length - 1 }}</span>
+                    <span class="exp" :class="certStatus(c).dot">{{ expireText(c).main }}</span>
+                  </div>
+                  <div class="cl2">{{ [caName(c), certSourceSub(c, credById, providerName)].filter(Boolean).join(' · ') }}</div>
+                </div>
+                <Status :dot="certStatus(c).dot" :text="certStatus(c).text" />
+                <span class="chev" :class="{ open: selCert === c.id }">⌄</span>
+              </div>
+              <div v-if="selCert === c.id" class="cbody">
+                <span class="k">{{ C.dNames }}</span>
+                <span class="v mono">{{ c.names.join('、') }}</span>
+                <span class="k">{{ C.dExpire }}</span>
+                <span class="v">{{ expireText(c).main }}<template v-if="expireText(c).sub"> · {{ expireText(c).sub }}</template></span>
+                <span class="k">{{ C.dSites }}</span>
+                <span class="v">
+                  <template v-if="c.sites.length">
+                    <a v-for="sid in c.sites" :key="sid" href="#" class="site" @click.prevent="openSite(sid)">{{ siteLabel(sid) }}</a>
+                  </template>
+                  <span v-else class="muted">{{ C.dNoSite }}</span>
+                </span>
+                <template v-if="c.state === 'pending' && certStatus(c).sub">
+                  <span class="k">{{ C.dProgress }}</span>
+                  <span class="v">{{ certStatus(c).sub }}</span>
+                </template>
+                <template v-if="c.state === 'failed' && c.error">
+                  <span class="k">{{ C.dError }}</span>
+                  <span class="v bad">{{ c.error }}</span>
+                </template>
+              </div>
+            </div>
+          </div>
+          <div class="hint">
+            {{ C.hint }}<a :href="api.rootCAUrl()" download="sitestation-root-ca.crt">{{ C.downloadRoot }}</a>
+          </div>
+        </div>
+      </template>
+      <Empty v-else icon="cert" :title="C.empty" :desc="C.emptyDesc">
+        <button class="btn pri" @click="openCert()"><Icon name="plus" />{{ T.home.addCert }}</button>
+      </Empty>
+    </template>
+
+    <template v-else>
+      <template v-if="data.creds.length">
+        <div class="bar">
+          <button class="btn" @click="openCred()"><Icon name="plus" />{{ T.creds.add }}</button>
+          <button class="btn" :disabled="!curCred" @click="openCred(curCred)">{{ T.creds.edit }}</button>
+          <button class="btn" :disabled="!curCred || !!testingId" @click="curCred && testCred(curCred)">{{ testingId ? T.creds.testing : T.creds.test }}</button>
+          <button class="btn" :disabled="!curCred" @click="curCred && deleteCred(curCred)">{{ T.creds.remove }}</button>
+          <div class="r note">{{ T.creds.desc }}</div>
+        </div>
+        <div class="scroll">
+          <table class="tbl click">
+            <thead>
+              <tr>
+                <th>{{ T.creds.colName }}</th>
+                <th>{{ T.creds.colProvider }}</th>
+                <th>{{ T.creds.colKey }}</th>
+                <th>{{ T.creds.colTest }}</th>
+                <th>{{ T.creds.colUsed }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in data.creds" :key="c.id" :class="{ sel: selCred === c.id }" @click="pickCred(c)" @dblclick="openCred(c)">
+                <td class="b0 nw">{{ c.name }}</td>
+                <td class="nw">{{ providerName(c.provider) }}</td>
+                <td class="mono">{{ credKey(c) }}</td>
+                <td>
+                  <Status v-if="c.last_test" :dot="c.last_test.ok ? 'ok' : 'error'" :text="c.last_test.ok ? T.creds.testOk : T.creds.testFail" :sub="(c.last_test.ok ? '' : c.last_test.message + ' · ') + fmtTime(c.last_test.at)" />
+                  <span v-else>{{ T.creds.never }}</span>
+                </td>
+                <td class="mono">{{ c.used_by.map((id) => certById.get(id)?.names[0] ?? id).join('、') || T.common.none }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="hint">{{ T.creds.hint }}</div>
+        </div>
+      </template>
+      <Empty v-else icon="cert" :title="T.creds.empty" :desc="T.creds.emptyDesc">
+        <button class="btn pri" @click="openCred()"><Icon name="plus" />{{ T.creds.add }}</button>
+      </Empty>
+    </template>
+
+    <Modal :open="exportOpen" :title="T.exportDlg.title" small @close="exportOpen = false">
+      <div class="kv-text">
+        {{ T.exportDlg.cert }}<span class="mono">{{ cur?.names.join(', ') }}</span><br />
+        {{ T.exportDlg.files }}<span class="mono">{{ T.exportDlg.filesVal }}</span><br />
+        <span class="muted">{{ T.exportDlg.logged }}</span>
+      </div>
+      <template #footer>
+        <button class="btn" @click="exportOpen = false">{{ T.common.cancel }}</button>
+        <button class="btn pri" :disabled="exporting" @click="doExport">{{ T.exportDlg.export }}</button>
+      </template>
+    </Modal>
+
+    <Modal :open="delOpen" :title="T.certDel.title" small @close="delOpen = false">
+      <div class="kv-text">{{ T.certDel.confirm(cur?.names.join(', ') ?? '') }}</div>
+      <div v-if="impact.revert.length" class="impact">
+        <div>{{ T.certDel.revert }}</div>
+        <div class="mono">{{ impact.revert.join('、') }}</div>
+      </div>
+      <div v-if="impact.lose.length" class="impact bad">
+        <div>{{ T.certDel.lose }}</div>
+        <div class="mono">{{ impact.lose.join('、') }}</div>
+      </div>
+      <div v-if="!impact.revert.length && !impact.lose.length" class="impact muted">{{ T.certDel.noImpact }}</div>
+      <template #footer>
+        <button class="btn" @click="delOpen = false">{{ T.common.cancel }}</button>
+        <button class="btn dng solid" @click="doDelete">{{ T.common.delete }}</button>
+      </template>
+    </Modal>
+
+    <Modal fixed :open="assignOpen" :title="C.assignTitle" @close="assignOpen = false">
+      <table v-if="httpsSites.length" class="tbl assign">
+        <colgroup>
+          <col style="width: 40%" />
+          <col style="width: 60%" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>{{ C.assignSite }}</th>
+            <th>{{ C.assignCert }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="s in httpsSites" :key="s.id">
+            <td class="b0">
+              {{ siteAddr(s) }}
+              <span v-if="s.name" class="sub">{{ s.name }}</span>
+            </td>
+            <td>
+              <el-select v-model="assignSel[s.id]" class="full" :class="{ nocover: !data.certs.some((c) => certCovers(c, s.host)) }">
+                <el-option v-for="o in certChoices(s.host, !hostError(s.host), data.certs, assignSel[s.id] === 'auto' ? '' : assignSel[s.id])" :key="o.value" :label="o.label" :value="o.value" />
+              </el-select>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <Empty v-else icon="site" :title="C.assignEmpty" />
+      <template #footer>
+        <button class="btn" @click="assignOpen = false">{{ T.common.cancel }}</button>
+        <button class="btn pri" :disabled="assigning" @click="saveAssign">{{ T.common.save }}</button>
+      </template>
+    </Modal>
+
+    <Modal :fixed="420" :open="credOpen" :title="editing ? T.credDlg.titleEdit : T.credDlg.titleNew" @close="credOpen = false">
+      <CredForm v-if="credOpen" ref="credForm" :cred="editing" />
+      <template #footer>
+        <button class="btn" @click="credOpen = false">{{ T.common.cancel }}</button>
+        <button class="btn pri" :disabled="savingCred" @click="saveCred">{{ T.common.save }}</button>
+      </template>
+    </Modal>
+  </section>
+</template>
+
+<style scoped>
+.clist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ci {
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid transparent;
+}
+.ci.sel {
+  border-color: var(--primary);
+  background: var(--sel);
+}
+.chd {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  cursor: pointer;
+  user-select: none;
+}
+.lock {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--success-bg);
+  color: var(--success);
+}
+.lock.warn {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.lock.error {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.lock.pending {
+  background: var(--primary-bg);
+  color: var(--primary);
+}
+.cmain {
+  flex: 1;
+  min-width: 0;
+}
+.cl1 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+.nm {
+  color: var(--text-0);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.more {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.exp {
+  font-size: 13px;
+  color: var(--success);
+}
+.exp.warn {
+  color: var(--warning);
+}
+.exp.error {
+  color: var(--danger);
+}
+.exp.pending {
+  color: var(--text-3);
+}
+.cl2 {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chev {
+  color: var(--text-3);
+  transition: transform 0.15s;
+}
+.chev.open {
+  transform: rotate(180deg);
+}
+.cbody {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 8px 12px;
+  padding: 2px 16px 14px 62px;
+  font-size: 13px;
+}
+.cbody .k {
+  color: var(--text-3);
+}
+.cbody .v {
+  color: var(--text-1);
+  min-width: 0;
+  word-break: break-all;
+}
+.cbody .site {
+  margin-right: 14px;
+}
+.cbody .bad {
+  color: var(--danger);
+}
+.assign {
+  table-layout: fixed;
+}
+.assign td {
+  height: 56px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.full {
+  width: 100%;
+}
+.nocover :deep(.el-select__selected-item) {
+  color: var(--warning);
+}
+.fixed {
+  table-layout: fixed;
+}
+.fixed td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fixed td :deep(.st-sub),
+.fixed td .sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+td.nw {
+  white-space: nowrap;
+}
+td.warn {
+  color: var(--warning);
+}
+.tag {
+  margin-left: 6px;
+}
+.detail {
+  margin-top: 16px;
+}
+.kv-text {
+  font-size: 13px;
+  color: var(--text-1);
+  line-height: 1.8;
+}
+.muted {
+  color: var(--text-3);
+}
+.impact {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--text-1);
+}
+.impact .mono {
+  color: var(--text-0);
+}
+.impact.bad div:first-child {
+  color: var(--danger);
+}
+</style>

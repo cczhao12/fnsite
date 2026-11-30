@@ -1,0 +1,24 @@
+Site Station
+Copyright 2026 Site Station contributors
+
+This product is licensed under the Apache License, Version 2.0.
+
+This product bundles the following third-party software:
+
+Backend
+- Caddy (https://github.com/caddyserver/caddy) - Apache License 2.0
+- CertMagic (https://github.com/caddyserver/certmagic) - Apache License 2.0
+- caddy-dns/cloudflare (https://github.com/caddy-dns/cloudflare) - Apache License 2.0
+- caddy-dns/alidns (https://github.com/caddy-dns/alidns) - MIT License, Copyright (c) 2020 Yu Zhu
+- caddy-dns/tencentcloud (https://github.com/caddy-dns/tencentcloud) - MIT License, Copyright (c) 2020 Levi.Lu
+- libdns/libdns (https://github.com/libdns/libdns) - MIT License, Copyright (c) 2020 Matthew Holt
+- libdns/alidns (https://github.com/libdns/alidns) - MIT License, Copyright (c) 2020 Yu Zhu
+- libdns/tencentcloud (https://github.com/libdns/tencentcloud) - MIT License, Copyright (c) 2020 Levi.Lu
+- libdns/cloudflare (https://github.com/libdns/cloudflare) - MIT License, Copyright (c) 2020 Matthew Holt
+- Their transitive Go dependencies, under their respective licenses
+  (see the go.sum file in the source repository).
+
+Frontend
+- Vue (https://vuejs.org/) - MIT License
+- Element Plus (https://element-plus.org/) - MIT License
+- @trimjs/web-app (https://www.npmjs.com/package/@trimjs/web-app) - MIT License

@@ -1,0 +1,14 @@
+{
+    ".url": {
+        "sitestation.main": {
+            "title": "站点管理",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "protocol": "",
+            "gatewayPrefix": "/app/sitestation",
+            "gatewaySocket": "app.sock",
+            "url": "/app/sitestation/",
+            "allUsers": false
+        }
+    }
+}

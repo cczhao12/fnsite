@@ -1,0 +1,29 @@
+// Package platform 定义内核依赖的平台能力。内核只通过这个接口获取平台相关的东西，
+// 不直接读取 fnOS 的环境变量、请求头或用户组。
+package platform
+
+import (
+	"net"
+	"net/http"
+)
+
+type User struct {
+	ID    string
+	Name  string
+	Admin bool
+}
+
+type Platform interface {
+	DataDir() string
+	// BasePath 例如 "/app/sitestation"，不带结尾斜杠。
+	BasePath() string
+	// Listen 的实现方负责限制谁能连接。
+	Listen() (net.Listener, error)
+	// Identify 拿不到可信身份时返回错误；谁能用由平台决定，内核只用身份记日志。
+	Identify(r *http.Request) (User, error)
+	ReportStartupError(err error)
+	// CheckDir 检查平台专有目录（例如应用数据目录），通用系统目录由内核检查。
+	CheckDir(dir string) error
+	// ReleaseDirs 撤销经应用授权（例如目录选择器）且 inUse 为 false 的目录，管理员另外授权的不动。
+	ReleaseDirs(inUse func(dir string) bool) ([]string, error)
+}

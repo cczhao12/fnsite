@@ -1,0 +1,1 @@
+export type IconName = 'home' | 'site' | 'cert' | 'settings' | 'log' | 'info' | 'proxy' | 'folder' | 'plus' | 'open' | 'close' | 'check' | 'code' | 'help' | 'bug' | 'notes' | 'star' | 'license' | 'external' | 'eye' | 'eyeOff'
