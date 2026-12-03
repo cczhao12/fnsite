@@ -245,7 +245,13 @@ function next() {
         </ul>
         <div v-if="created?.state === 'ok'" class="banner ok"><span class="bi">✓</span><span>{{ D.acmeOk }}</span></div>
       </template>
-      <div v-else class="banner ok"><span class="bi">✓</span><span>{{ D.savedOk }}</span></div>
+      <template v-else>
+        <div class="banner ok"><span class="bi">✓</span><span>{{ D.savedOk }}</span></div>
+        <div v-if="source === 'self'" class="selfroot">
+          <span>{{ D.selfRoot }}</span>
+          <a class="btn sm" :href="api.rootCAUrl()" download="sitestation-root-ca.crt">{{ T.certs.downloadRoot }}</a>
+        </div>
+      </template>
     </template>
 
     <template #footer>
@@ -453,5 +459,14 @@ function next() {
 }
 .tasks small.bad {
   color: var(--danger);
+}
+.selfroot {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text-2);
 }
 </style>

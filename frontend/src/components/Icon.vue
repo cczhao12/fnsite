@@ -43,6 +43,7 @@ defineProps<{ name: IconName }>()
     <template v-else-if="name === 'license'"><path d="M8 1.8l5 2v4c0 3-2.2 5.2-5 6.4-2.8-1.2-5-3.4-5-6.4v-4z" /><path d="M5.8 8l1.6 1.6 2.9-3" /></template>
     <template v-else-if="name === 'eye'"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" /><circle cx="8" cy="8" r="2" /></template>
     <template v-else-if="name === 'eyeOff'"><path d="M6.6 3.7A6.5 6.5 0 018 3.5c4 0 6.5 4.5 6.5 4.5a11 11 0 01-1.7 2.2M4.2 4.9C2.5 6.1 1.5 8 1.5 8S4 12.5 8 12.5a6.2 6.2 0 003.3-.9M6.6 6.6a2 2 0 002.8 2.8M2 2l12 12" /></template>
+    <template v-else-if="name === 'chevron'"><path d="M4.5 6.5L8 10l3.5-3.5" /></template>
     <template v-else-if="name === 'external'"><path d="M9 2.5h4.5V7M13.5 2.5L8 8M6.5 3.5h-3v9h9v-3" /></template>
   </svg>
 </template>

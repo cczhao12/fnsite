@@ -149,7 +149,7 @@ a {
   padding: 20px 28px 0;
   border-bottom: 1px solid var(--divider);
 }
-.ptabs span {
+.ptabs > span {
   padding-bottom: 12px;
   cursor: pointer;
   color: var(--text-2);
@@ -158,11 +158,11 @@ a {
   margin-bottom: -1px;
   user-select: none;
 }
-.ptabs span.on {
+.ptabs > span.on {
   color: var(--text-0);
   border-color: var(--primary);
 }
-.ptabs span em {
+.ptabs > span em {
   font-style: normal;
   color: var(--text-3);
   font-weight: 400;

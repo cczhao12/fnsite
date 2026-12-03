@@ -23,7 +23,14 @@ const providerName = (id: string) => providerById.value.get(id)?.name ?? id
 
 const filter = ref<'all' | 'acme' | 'upload' | 'self'>('all')
 const selCert = ref('')
-const certRows = computed(() => data.certs.filter((c) => filter.value === 'all' || c.source === filter.value))
+const q = ref({ certs: '', creds: '' })
+const has = (k: string, vals: (string | undefined)[]) => !k || vals.some((v) => v?.toLowerCase().includes(k))
+const certRows = computed(() => {
+  const k = q.value.certs.trim().toLowerCase()
+  return data.certs
+    .filter((c) => filter.value === 'all' || c.source === filter.value)
+    .filter((c) => has(k, [...c.names, ...c.sites.map(siteLabel), caName(c), certSourceSub(c, credById.value, providerName)]))
+})
 const cur = computed(() => data.certs.find((c) => c.id === selCert.value))
 
 function pickCert(c: Certificate) {
@@ -63,6 +70,14 @@ async function doExport() {
 function siteLabel(id: string) {
   const s = data.sites.find((x) => x.id === id)
   return s ? siteAddr(s) : id
+}
+
+// 使用的站点：先显示前几个，其余点开；展开后限高滚动，站点再多详情也不会无限变长
+const SITES_SHOWN = 5
+const sitesOpen = ref('')
+function sitesOf(c: Certificate) {
+  const all = c.sites.map((id) => ({ id, label: siteLabel(id) })).sort((a, b) => a.label.localeCompare(b.label))
+  return sitesOpen.value === c.id ? all : all.slice(0, SITES_SHOWN)
 }
 
 const sharePath = (c: Certificate, d: string) => `${c.share_root}/${d}`
@@ -134,6 +149,10 @@ async function doDelete() {
 
 const selCred = ref('')
 const curCred = computed(() => data.creds.find((c) => c.id === selCred.value))
+const credRows = computed(() => {
+  const k = q.value.creds.trim().toLowerCase()
+  return data.creds.filter((c) => has(k, [c.name, providerName(c.provider), credKey(c)]))
+})
 const credOpen = ref(false)
 const editing = ref<Credential | undefined>()
 const credForm = ref<InstanceType<typeof CredForm>>()
@@ -196,6 +215,7 @@ function credKey(c: Credential): string {
     <div class="ptabs">
       <span :class="{ on: certTab === 'certs' }" @click="certTab = 'certs'">{{ C.tabCerts }}<em>{{ data.certs.length }}</em></span>
       <span :class="{ on: certTab === 'creds' }" @click="certTab = 'creds'">{{ C.tabCreds }}<em>{{ data.creds.length }}</em></span>
+      <input v-if="certTab === 'certs' ? data.certs.length : data.creds.length" v-model="q[certTab]" class="search tsearch" :placeholder="certTab === 'certs' ? C.search : T.creds.search" />
     </div>
 
     <template v-if="certTab === 'certs'">
@@ -221,6 +241,10 @@ function credKey(c: Credential): string {
             <span :class="{ on: filter === 'upload' }" @click="filter = 'upload'">{{ C.filterUpload }}</span>
             <span :class="{ on: filter === 'self' }" @click="filter = 'self'">{{ C.filterSelf }}</span>
           </div>
+          <div v-if="data.certs.some((x) => x.source === 'self')" class="r">
+            <a class="btn" :href="api.rootCAUrl()" download="sitestation-root-ca.crt">{{ C.downloadRoot }}</a>
+            <Tip :text="C.rootTip" />
+          </div>
         </div>
         <div class="scroll">
           <div class="clist">
@@ -236,18 +260,28 @@ function credKey(c: Credential): string {
                   <div class="cl2">{{ [caName(c), certSourceSub(c, credById, providerName)].filter(Boolean).join(' · ') }}</div>
                 </div>
                 <Status :dot="certStatus(c).dot" :text="certStatus(c).text" />
-                <span class="chev" :class="{ open: selCert === c.id }">⌄</span>
+                <Icon name="chevron" class="chev" :class="{ open: selCert === c.id }" />
               </div>
               <div v-if="selCert === c.id" class="cbody">
                 <span class="k">{{ C.dNames }}</span>
                 <span class="v mono">{{ c.names.join('、') }}</span>
                 <span class="k">{{ C.dExpire }}</span>
                 <span class="v">{{ expireText(c).main }}<template v-if="expireText(c).sub"> · {{ expireText(c).sub }}</template></span>
+                <template v-if="c.source === 'self'">
+                  <span class="k">{{ C.dRoot }}</span>
+                  <span class="v root">
+                    <a class="btn sm" :href="api.rootCAUrl()" download="sitestation-root-ca.crt">{{ C.downloadRoot }}</a>
+                    <span class="muted">{{ C.rootDesc }}</span>
+                  </span>
+                </template>
                 <span class="k">{{ C.dSites }}</span>
                 <span class="v">
-                  <template v-if="c.sites.length">
-                    <a v-for="sid in c.sites" :key="sid" href="#" class="site" @click.prevent="openSite(sid)">{{ siteLabel(sid) }}</a>
-                  </template>
+                  <span v-if="c.sites.length" class="sites" :class="{ open: sitesOpen === c.id }">
+                    <a v-for="s in sitesOf(c)" :key="s.id" href="#" class="site" @click.prevent="openSite(s.id)">{{ s.label }}</a>
+                    <a v-if="c.sites.length > SITES_SHOWN" href="#" class="more-sites" @click.prevent="sitesOpen = sitesOpen === c.id ? '' : c.id">
+                      {{ sitesOpen === c.id ? C.sitesLess : C.sitesMore(c.sites.length) }}
+                    </a>
+                  </span>
                   <span v-else class="muted">{{ C.dNoSite }}</span>
                 </span>
                 <template v-if="c.state === 'pending' && certStatus(c).sub">
@@ -281,9 +315,6 @@ function credKey(c: Credential): string {
               </div>
             </div>
           </div>
-          <div class="hint">
-            {{ C.hint }}<a :href="api.rootCAUrl()" download="sitestation-root-ca.crt">{{ C.downloadRoot }}</a>
-          </div>
         </div>
       </template>
       <Empty v-else icon="cert" :title="C.empty" :desc="C.emptyDesc">
@@ -312,7 +343,7 @@ function credKey(c: Credential): string {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="c in data.creds" :key="c.id" :class="{ sel: selCred === c.id }" @click="pickCred(c)" @dblclick="openCred(c)">
+              <tr v-for="c in credRows" :key="c.id" :class="{ sel: selCred === c.id }" @click="pickCred(c)" @dblclick="openCred(c)">
                 <td class="b0 nw">{{ c.name }}</td>
                 <td class="nw">{{ providerName(c.provider) }}</td>
                 <td class="mono">{{ credKey(c) }}</td>
@@ -492,6 +523,9 @@ function credKey(c: Credential): string {
   text-overflow: ellipsis;
 }
 .chev {
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
   color: var(--text-3);
   transition: transform 0.15s;
 }
@@ -514,10 +548,36 @@ function credKey(c: Credential): string {
   word-break: break-all;
 }
 .cbody .site {
+  display: inline-block;
   margin-right: 14px;
+  white-space: nowrap;
+  word-break: normal;
+}
+.cbody .sites {
+  line-height: 1.9;
+}
+.cbody .sites.open {
+  display: block;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.cbody .more-sites {
+  color: var(--text-2);
+  white-space: nowrap;
 }
 .cbody .bad {
   color: var(--danger);
+}
+/* 标签栏右侧：和标签文字对齐，不撑高标签栏 */
+.tsearch {
+  margin-left: auto;
+  align-self: center;
+  margin-top: -12px;
+}
+.cbody .root {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .cbody .share {
   display: flex;
