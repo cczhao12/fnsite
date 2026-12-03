@@ -21,6 +21,8 @@ import (
 	_ "github.com/caddy-dns/cloudflare"
 	_ "github.com/caddy-dns/tencentcloud"
 
+	_ "sitestation/internal/dnscheck"
+
 	"sitestation/internal/caddycfg"
 )
 

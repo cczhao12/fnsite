@@ -136,7 +136,12 @@ func acmeIssuer(st *model.State, c model.Certificate, creds map[string]model.Cre
 		"challenges": map[string]any{
 			"http":     map[string]any{"disabled": true},
 			"tls-alpn": map[string]any{"disabled": true},
-			"dns":      map[string]any{"provider": dnsProv, "resolvers": resolvers},
+			// 权威服务器上的生效检查由 dnscheck 做，certmagic 自己的检查只问递归 DNS，会被否定缓存卡住
+			"dns": map[string]any{
+				"provider":            map[string]any{"name": "sitestation_checked", "provider": dnsProv, "resolvers": resolvers},
+				"resolvers":           resolvers,
+				"propagation_timeout": -1,
+			},
 		},
 	}
 	if st.Settings.ACMEEmail != "" {
