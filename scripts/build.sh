@@ -4,7 +4,7 @@
 #   scripts/build.sh web                       构建前端，并复制到 backend/internal/webui/dist
 #   scripts/build.sh backend <版本> <amd64|arm64>  编译 Go 程序到 build/bin/
 #   scripts/build.sh package <版本> <amd64|arm64>  组装打包目录并用 fnpack 打包到 build/
-#   scripts/build.sh all <版本> [amd64|arm64 ...]  以上全部（默认只有 amd64；arm 没有实测，不发布）
+#   scripts/build.sh all <版本> [amd64|arm64 ...]  以上全部（默认只有 amd64）
 #
 # 环境变量：
 #   FNPACK         fnpack 可执行文件路径，默认用 PATH 里的 fnpack

@@ -13,14 +13,17 @@ import Logs from './pages/Logs.vue'
 import Settings from './pages/Settings.vue'
 import Sites from './pages/Sites.vue'
 import { api } from './api'
-import { checkUpdate, update } from './lib/update'
+import { checkUpdate, setArch, update } from './lib/update'
 import { data, loadAll, page, type Page } from './store'
 
 onMounted(() => {
   loadAll()
   api
     .version()
-    .then((v) => checkUpdate(v.version, false))
+    .then((v) => {
+      setArch(v.arch)
+      checkUpdate(v.version, false)
+    })
     .catch(() => {})
 })
 

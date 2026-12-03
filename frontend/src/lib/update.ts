@@ -10,7 +10,7 @@ export interface Release {
   version: string // 不带 v，例如 0.1.0
   date: string // 发布时间（ISO）
   notes: string // 更新日志（Markdown 列表，由 scripts/release-notes.sh 生成）
-  download: string // x86 的 .fpk；没有时为空
+  download: string // 本机架构的 .fpk；没有时为空
   page: string // Release 页面
 }
 
@@ -34,6 +34,12 @@ interface GhRelease {
   assets: { name: string; browser_download_url: string }[]
 }
 
+// 安装包名里的平台：GOARCH arm64 对应 arm，其余按 x86
+let platform = 'x86'
+export function setArch(arch?: string) {
+  platform = arch === 'arm64' ? 'arm' : 'x86'
+}
+
 /** 全部发布版本，新的在前（包括预发布：v0.* 都标为预发布；跳过草稿和版本号不规范的）。 */
 export async function fetchReleases(): Promise<Release[]> {
   const res = await fetch(API, { headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', referrerPolicy: 'no-referrer' })
@@ -45,7 +51,7 @@ export async function fetchReleases(): Promise<Release[]> {
       version: r.tag_name.replace(/^v/, ''),
       date: r.published_at,
       notes: (r.body ?? '').slice(0, 8000),
-      download: r.assets.find((a) => a.name.endsWith('_x86.fpk'))?.browser_download_url ?? '',
+      download: r.assets.find((a) => a.name.endsWith(`_${platform}.fpk`))?.browser_download_url ?? '',
       page: r.html_url,
     }))
     .sort((a, b) => (newer(parseVersion(a.version)!, parseVersion(b.version)!) ? -1 : 1))
@@ -56,8 +62,8 @@ export type CheckState = { s: 'idle' | 'checking' | 'latest' | 'failed'; err?: s
 
 export const update = reactive<{ check: CheckState; dialog: boolean }>({ check: { s: 'idle' }, dialog: false })
 
-const CACHE_KEY = 'sitestation.releases'
 const DAY = 24 * 3600 * 1000
+const cacheKey = () => `sitestation.releases.${platform}`
 
 function judge(list: Release[], current: string): CheckState {
   const cur = parseVersion(current)
@@ -73,7 +79,7 @@ export async function checkUpdate(current: string, force: boolean): Promise<void
   if (update.check.s === 'checking') return
   if (!force) {
     try {
-      const c = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null') as { at: number; list: Release[] } | null
+      const c = JSON.parse(localStorage.getItem(cacheKey()) ?? 'null') as { at: number; list: Release[] } | null
       if (c && Array.isArray(c.list) && Date.now() - c.at < DAY) {
         update.check = judge(c.list, current)
         return
@@ -86,7 +92,7 @@ export async function checkUpdate(current: string, force: boolean): Promise<void
   update.check = { s: 'checking' }
   try {
     const list = await fetchReleases()
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), list }))
+    localStorage.setItem(cacheKey(), JSON.stringify({ at: Date.now(), list }))
     update.check = judge(list, current)
   } catch (e) {
     update.check = force ? { s: 'failed', err: e instanceof Error ? e.message : String(e) } : prev

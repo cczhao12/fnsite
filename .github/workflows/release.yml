@@ -1,7 +1,7 @@
 name: release
 
-# 推 v* tag 时构建 x86 的 fpk，并发布到 GitHub Release。
-# 只发布 x86：arm 没有机器实测，不发布没测过的包。
+# 推 v* tag 时构建 x86 和 arm 的 fpk，并发布到 GitHub Release。
+# arm 没有 fnOS 真机实测，只在 arm 运行器上确认程序能启动。
 # tag 必须是 fnOS 认可的版本格式：v<x>.<y>.<z> 或 v<x>.<y>.<z>-<r>（都是整数）。
 on:
   push:
@@ -38,6 +38,8 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -90,7 +92,7 @@ jobs:
           # 更新日志写进安装包（应用中心显示），也用作 Release 说明
           bash scripts/release-notes.sh "${GITHUB_REF_NAME}" > "${RUNNER_TEMP}/notes.md"
           export CHANGELOG_FILE="${RUNNER_TEMP}/notes.md"
-          for arch in amd64; do
+          for arch in amd64 arm64; do
             bash scripts/build.sh package "${GITHUB_REF_NAME#v}" "${arch}"
           done
           rm -f "${RUNNER_TEMP}/developer.key" "${RUNNER_TEMP}/developer.crt"

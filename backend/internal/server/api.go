@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -68,7 +69,7 @@ func (s *Server) current() *model.State {
 }
 
 func (s *Server) getVersion(w http.ResponseWriter, r *http.Request) error {
-	writeJSON(w, http.StatusOK, map[string]string{"version": s.version, "built": s.built})
+	writeJSON(w, http.StatusOK, map[string]string{"version": s.version, "built": s.built, "arch": runtime.GOARCH})
 	return nil
 }
 

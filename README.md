@@ -9,7 +9,7 @@
 
 [![版本](https://img.shields.io/github/v/release/mrxxaxx/sitestation?include_prereleases&label=%E7%89%88%E6%9C%AC&color=1677ff)](https://github.com/mrxxaxx/sitestation/releases)
 [![许可证](https://img.shields.io/github/license/mrxxaxx/sitestation?label=%E8%AE%B8%E5%8F%AF%E8%AF%81&color=1677ff)](LICENSE)
-![平台](https://img.shields.io/badge/fnOS-x86%20%C2%B7%201.2.1102%2B-1677ff)
+![平台](https://img.shields.io/badge/fnOS-x86%20%7C%20arm%20%C2%B7%201.2.0401%2B-1677ff)
 [![基于 Caddy](https://img.shields.io/badge/%E5%9F%BA%E4%BA%8E-Caddy-1677ff)](https://caddyserver.com/)
 
 [下载](https://github.com/mrxxaxx/sitestation/releases) · [快速开始](#-快速开始) · [常见问题](#-常见问题) · [问题反馈](https://github.com/mrxxaxx/sitestation/issues)
@@ -148,14 +148,14 @@ DNS 验证向 Let's Encrypt 申请，自动续期；支持阿里云、腾讯云�
 
 ## 📦 安装和升级
 
-1. 从 [Releases](https://github.com/mrxxaxx/sitestation/releases) 下载 `sitestation_<版本>_x86.fpk`。
+1. 从 [Releases](https://github.com/mrxxaxx/sitestation/releases) 下载对应架构的安装包：x86 设备用 `sitestation_<版本>_x86.fpk`，arm 设备用 `sitestation_<版本>_arm.fpk`。
 2. 在 fnOS 应用中心选择“手动安装”，上传这个文件。
 
 升级也是同样的步骤，站点、证书和凭据都会保留。
 
 **关于安装时的“未经验证”提示**：本项目目前没有 fnOS 的开发者签名证书，安装时应用中心会提示“未经验证应用”，需要你同意后才会安装。应用不收集任何数据，联网只有这几处：申请和续期证书时访问 Let's Encrypt 和你配置的 DNS 服务商；检查 DNS 验证记录时查询公网 DNS；打开界面时由浏览器查询本项目的 GitHub Release 检查更新。代码完全开源，安装前请自行评估风险。
 
-目前只提供 x86 版本：arm 没有机器测试，暂不发布。最低 fnOS 版本 1.2.1102。
+arm 版本没有在 fnOS 真机上测试过，只确认了程序能在 arm 上启动，遇到问题欢迎反馈。最低 fnOS 版本 1.2.0401（x86 已实测 1.2.1011、1.2.1102）。
 
 ## 🚀 快速开始
 
@@ -239,7 +239,7 @@ scripts/build.sh all 0.0.1          # 构建前端、程序，并打包到 build
 - fnpack 1.3.3 的 Windows 版打包会失败（`sync ... Access is denied`），在 Windows 上请用 WSL 运行 Linux 版。
 - 设置 `FNPACK_KEY`、`FNPACK_CERT`（开发者私钥和证书文件）时签名，否则生成未签名的包。
 
-发布：推 `v<x>.<y>.<z>` 格式的 tag，GitHub Actions 构建 x86 的 `.fpk` 并发布到 Release，更新日志由 `scripts/release-notes.sh` 根据提交记录生成。
+发布：推 `v<x>.<y>.<z>` 格式的 tag，GitHub Actions 构建 x86 和 arm 的 `.fpk` 并发布到 Release，更新日志由 `scripts/release-notes.sh` 根据提交记录生成。
 
 ## 🤝 二次开发
 
