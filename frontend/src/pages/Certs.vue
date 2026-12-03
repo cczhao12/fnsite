@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, ref } from 'vue'
 import { api, type Certificate, type Credential } from '../api'
 import CredForm from '../components/CredForm.vue'
@@ -7,6 +7,10 @@ import Empty from '../components/Empty.vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import Status from '../components/Status.vue'
+import Tip from '../components/Tip.vue'
+import Toggle from '../components/Toggle.vue'
+import { copyText } from '../lib/clipboard'
+import { openInFileManager } from '../lib/host'
 import { T } from '../i18n'
 import { certCovers, usable } from '../lib/cert'
 import { caName, certSourceSub, certStatus, expireText, fmtTime, maskKey, siteAddr } from '../lib/view'
@@ -59,6 +63,20 @@ async function doExport() {
 function siteLabel(id: string) {
   const s = data.sites.find((x) => x.id === id)
   return s ? siteAddr(s) : id
+}
+
+const sharePath = (c: Certificate, d: string) => `${c.share_root}/${d}`
+// 文件夹名同 Caddy 的存储：泛域名的 *. 换成了 wildcard_.
+const domainOf = (d: string) => d.replace(/^wildcard_\./, '*.')
+function openShare(c: Certificate, d: string) {
+  run(() => openInFileManager(sharePath(c, d)))
+}
+async function copyShare(c: Certificate, d: string) {
+  if (await copyText(sharePath(c, d))) ElMessage.success(C.shareCopied)
+}
+
+async function setShare(c: Certificate, share: boolean) {
+  if (await run(() => api.setCertShare(c.id, share))) await refresh()
 }
 
 function onOp(cmd: 'retry' | 'export' | 'delete') {
@@ -236,6 +254,26 @@ function credKey(c: Credential): string {
                   <span class="k">{{ C.dProgress }}</span>
                   <span class="v">{{ certStatus(c).sub }}</span>
                 </template>
+                <span class="k">{{ C.dShare }}</span>
+                <div class="v share">
+                  <div class="sh-head">
+                    <label class="swl"><Toggle :model-value="!!c.share" :label="C.shareOn" @update:model-value="(v: boolean) => setShare(c, v)" /><span>{{ C.shareOn }}</span></label>
+                    <Tip :text="C.shareDesc" />
+                  </div>
+                  <template v-if="c.share">
+                    <div v-if="c.share_error" class="bad">{{ C.shareFailed }}{{ c.share_error }}</div>
+                    <div v-if="c.share_dirs?.length" class="sh-list">
+                      <div v-for="d in c.share_dirs" :key="d" class="sh-row">
+                        <Icon name="folder" class="sh-ic" />
+                        <span class="sh-dom mono">{{ domainOf(d) }}</span>
+                        <span class="sh-path mono">certs/{{ d }}</span>
+                        <button class="btn sm" @click="openShare(c, d)">{{ C.shareOpen }}</button>
+                        <button class="btn sm" @click="copyShare(c, d)">{{ C.shareCopy }}</button>
+                      </div>
+                    </div>
+                    <div v-else-if="!c.share_error" class="muted">{{ C.sharePending }}</div>
+                  </template>
+                </div>
                 <template v-if="c.state === 'failed' && c.error">
                   <span class="k">{{ C.dError }}</span>
                   <span class="v bad">{{ c.error }}</span>
@@ -480,6 +518,48 @@ function credKey(c: Credential): string {
 }
 .cbody .bad {
   color: var(--danger);
+}
+.cbody .share {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cbody .sh-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cbody .swl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+/* 每个域名一行：图标、域名、文件夹，按钮靠右对齐 */
+.cbody .sh-list {
+  display: grid;
+  grid-template-columns: 16px auto 1fr auto auto;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 6px;
+}
+.cbody .sh-row {
+  display: contents;
+}
+.cbody .sh-ic {
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+.cbody .sh-dom {
+  color: var(--text-0);
+}
+.cbody .sh-path {
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .assign {
   table-layout: fixed;

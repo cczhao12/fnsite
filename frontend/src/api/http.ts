@@ -51,6 +51,7 @@ export const httpApi: Api = {
   createCert: (c) => req('POST', 'certs', c),
   renewCert: (id) => req('POST', `certs/${enc(id)}/renew`),
   deleteCert: (id) => req('DELETE', `certs/${enc(id)}`),
+  setCertShare: (id, share) => req('PUT', `certs/${enc(id)}/share`, { share }),
   exportCert: async (id) => {
     const res = await fetch(`./api/certs/${enc(id)}/export`, { method: 'POST', credentials: 'same-origin' })
     if (!res.ok) throw await apiError(res)

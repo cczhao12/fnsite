@@ -77,6 +77,10 @@ type certView struct {
 	Error        string     `json:"error,omitempty"`
 	Progress     *progress  `json:"progress,omitempty"`
 	Sites        []string   `json:"sites"`
+	Share        bool       `json:"share,omitempty"`
+	ShareDirs    []string   `json:"share_dirs,omitempty"`
+	ShareError   string     `json:"share_error,omitempty"`
+	ShareRoot    string     `json:"share_root,omitempty"`
 }
 
 // expiringDays：上传的证书剩余天数小于等于这个值时提醒更换。
@@ -98,7 +102,11 @@ func (s *Server) snapshot(st *model.State) *snapshot {
 	}
 	now := time.Now()
 	for _, c := range st.Certificates {
-		v := &certView{ID: c.ID, Source: c.Source, Names: c.Names, CredentialID: c.CredentialID, CA: c.CA, Sites: []string{}}
+		v := &certView{ID: c.ID, Source: c.Source, Names: c.Names, CredentialID: c.CredentialID, CA: c.CA, Sites: []string{}, Share: c.Share}
+		if c.Share {
+			sh := s.shareOf(c.ID)
+			v.ShareDirs, v.ShareError, v.ShareRoot = sh.dirs, sh.err, s.p.ShareDir()
+		}
 		files := byCert[c.ID]
 		if c.Source == model.SourceUpload {
 			if len(files) > 0 {

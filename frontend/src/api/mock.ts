@@ -326,6 +326,15 @@ export const mockApi: Api = {
       log('info', 'cert', `admin 删除证书 ${c.names.join(', ')}`)
       recompute()
     }),
+  setCertShare: (id, share) =>
+    delay(() => {
+      const c = db.certs.find((x) => x.id === id) ?? fail('证书不存在')
+      c.share = share
+      c.share_dirs = share && c.not_after ? c.names.map((n) => n.replace('*.', 'wildcard_.')) : []
+      c.share_root = '/vol1/@appshare/sitestation/certs'
+      log('info', 'cert', `admin ${share ? '在应用文件里提供' : '不再在应用文件里提供'}证书 ${c.names.join(', ')}`)
+      return c
+    }),
   exportCert: async (id) => {
     await sleep(300)
     const c = db.certs.find((x) => x.id === id) ?? fail('证书不存在')

@@ -46,6 +46,8 @@ type Server struct {
 	reloadTimer *time.Timer
 
 	releaseMu sync.Mutex // 撤销目录授权一次只做一批
+
+	shares shareState
 }
 
 // New 加载失败不阻止管理界面启动，错误写日志。
@@ -83,6 +85,8 @@ func (s *Server) reload(force bool) error {
 	}
 	s.loadErr = err
 	s.applied = s.applied || err == nil
+	// 签发、续期后会走到这里；共享只读证书存储，和这次配置加载成不成功无关
+	s.syncShares(s.state)
 	return err
 }
 
@@ -198,6 +202,7 @@ func (s *Server) mutate(fn func(c *change) error) error {
 	s.state = c.st
 	s.loadErr, s.applied = nil, true
 	s.releaseDirs(old, c.st)
+	s.syncShares(c.st)
 	if c.logMsg != "" {
 		s.logs.add(lvInfo, c.logCat, c.logMsg)
 	}

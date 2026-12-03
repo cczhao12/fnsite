@@ -199,6 +199,14 @@ export const T = {
     dNoSite: '没有站点使用',
     dError: '错误',
     dProgress: '进度',
+    dShare: '应用文件',
+    shareOn: '在文件管理里提供',
+    shareDesc: '证书和私钥写到 文件管理 › 应用文件 › sitestation › certs，每个域名一个文件夹（fullchain.pem、privkey.pem），签发和续期后自动更新。',
+    sharePending: '签发后写入',
+    shareFailed: '写入失败：',
+    shareOpen: '打开',
+    shareCopy: '复制路径',
+    shareCopied: '已复制',
     export: '导出',
     remove: '删除',
     filterAll: '全部',
@@ -401,6 +409,7 @@ export const T = {
   host: {
     pickTitle: '选择站点目录',
     pickFailed: '选择目录失败',
+    openFailed: '打开文件管理失败',
     needFnos: '请在 fnOS 里打开站点管理再选择目录',
   },
   v: {

@@ -15,8 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/caddyserver/certmagic"
-
 	"sitestation/internal/caddycfg"
 	"sitestation/internal/model"
 	"sitestation/internal/providers"
@@ -45,6 +43,7 @@ func (s *Server) routes(mux *http.ServeMux, api string) {
 	h("POST /certs/{id}/renew", s.renewCert)
 	h("DELETE /certs/{id}", s.deleteCert)
 	h("POST /certs/{id}/export", s.exportCert)
+	h("PUT /certs/{id}/share", s.setCertShare)
 	h("GET /root-ca.crt", s.rootCA)
 
 	h("GET /providers", s.listProviders)
@@ -364,29 +363,12 @@ func (s *Server) exportCert(w http.ResponseWriter, r *http.Request) error {
 	if c == nil {
 		return notFound("证书")
 	}
-	type pair struct{ dir, chain, key string }
-	var files []pair
-	if c.Source == model.SourceUpload {
-		v, err := s.store.LoadSecret(c.SecretKey())
-		if err != nil {
-			return err
-		}
-		files = append(files, pair{"", v["cert_pem"], v["key_pem"]})
-	} else {
-		for _, is := range caddycfg.LoadIssued(st, s.store.LoadSecret, s.store.CaddyDir()) {
-			if is.CertID != id {
-				continue
-			}
-			chain, err1 := os.ReadFile(filepath.Join(s.store.CaddyDir(), filepath.FromSlash(is.CertKey)))
-			key, err2 := os.ReadFile(filepath.Join(s.store.CaddyDir(), filepath.FromSlash(is.KeyKey)))
-			if err1 != nil || err2 != nil {
-				continue
-			}
-			files = append(files, pair{certmagic.StorageKeys.Safe(is.Name), string(chain), string(key)})
-		}
-	}
-	if len(files) == 0 {
+	files, err := s.certFiles(st, c)
+	if errors.Is(err, errNotIssued) {
 		return badRequest("这张证书还没有签发，没有可导出的文件")
+	}
+	if err != nil {
+		return err
 	}
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -395,12 +377,12 @@ func (s *Server) exportCert(w http.ResponseWriter, r *http.Request) error {
 		if len(files) > 1 {
 			prefix = f.dir + "/"
 		}
-		for name, body := range map[string]string{"fullchain.pem": f.chain, "privkey.pem": f.key} {
+		for name, body := range map[string][]byte{shareChain: f.chain, shareKey: f.key} {
 			fw, err := zw.Create(prefix + name)
 			if err != nil {
 				return err
 			}
-			fw.Write([]byte(body))
+			fw.Write(body)
 		}
 	}
 	if err := zw.Close(); err != nil {
@@ -412,6 +394,37 @@ func (s *Server) exportCert(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(buf.Bytes())
 	return nil
+}
+
+func (s *Server) setCertShare(w http.ResponseWriter, r *http.Request) error {
+	id := r.PathValue("id")
+	var in struct {
+		Share bool `json:"share"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		return err
+	}
+	if s.p.ShareDir() == "" {
+		return badRequest("这个平台没有提供共享目录")
+	}
+	err := s.mutate(func(c *change) error {
+		cert := findCert(c.st, id)
+		if cert == nil {
+			return notFound("证书")
+		}
+		cert.Share = in.Share
+		c.logCat = catCert
+		if in.Share {
+			c.logMsg = fmt.Sprintf("%s 在应用文件里提供证书 %s（含私钥）", userOf(r).Name, shareLogName(cert))
+		} else {
+			c.logMsg = fmt.Sprintf("%s 不再在应用文件里提供证书 %s", userOf(r).Name, shareLogName(cert))
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return s.certResult(w, id)
 }
 
 // rootCA 下载自签根证书（公开信息，不含私钥）。

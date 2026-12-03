@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"sitestation/internal/platform"
 )
@@ -20,9 +21,10 @@ const (
 )
 
 type FnOS struct {
-	appDest string
-	dataDir string
-	logFile string
+	appDest  string
+	dataDir  string
+	logFile  string
+	shareDir string
 }
 
 func New() (*FnOS, error) {
@@ -30,6 +32,9 @@ func New() (*FnOS, error) {
 		appDest: os.Getenv("TRIM_APPDEST"),
 		dataDir: os.Getenv("TRIM_PKGVAR"),
 		logFile: os.Getenv("TRIM_TEMP_LOGFILE"),
+		// config/resource 的 data-share 声明的共享目录（文件管理 › 应用文件 › sitestation › certs）
+		// 声明了多个共享目录时以冒号分隔，我们只声明了一个
+		shareDir: strings.Split(os.Getenv("TRIM_DATA_SHARE_PATHS"), ":")[0],
 	}
 	if f.appDest == "" || f.dataDir == "" {
 		return nil, errors.New("缺少 TRIM_APPDEST 或 TRIM_PKGVAR，需要由 fnOS 应用中心启动")
@@ -38,6 +43,7 @@ func New() (*FnOS, error) {
 }
 
 func (f *FnOS) DataDir() string  { return f.dataDir }
+func (f *FnOS) ShareDir() string { return f.shareDir }
 func (f *FnOS) BasePath() string { return "/app/" + appName }
 
 // Listen：网关链路是 nginx(www-data) → trim_http_cgi(root) → app.sock，实测对端 uid 0。

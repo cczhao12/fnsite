@@ -26,4 +26,6 @@ type Platform interface {
 	CheckDir(dir string) error
 	// ReleaseDirs 撤销经应用授权（例如目录选择器）且 inUse 为 false 的目录，管理员另外授权的不动。
 	ReleaseDirs(inUse func(dir string) bool) ([]string, error)
+	// ShareDir 是用户和其他程序能访问的目录，用来提供证书文件；平台没有时返回空。
+	ShareDir() string
 }

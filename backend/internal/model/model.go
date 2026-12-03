@@ -53,6 +53,7 @@ type Certificate struct {
 	Names        []string `json:"names"`
 	CredentialID string   `json:"credential_id,omitempty"`
 	CA           string   `json:"ca,omitempty"`
+	Share        bool     `json:"share,omitempty"` // 写到平台的共享目录，供其他程序读取
 }
 
 // SecretKey 是证书在 secrets/ 里的文件名（不带 .json）。

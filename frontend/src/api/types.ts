@@ -52,6 +52,10 @@ export interface Certificate {
   next_retry_at?: string // 失败后下次自动重试的时间
   progress?: { step: 1 | 2 | 3 | 4; since: string } // 申请中：1 检查凭据 2 添加记录 3 等待生效 4 签发
   sites: string[] // 实际用到这张证书的站点 ID
+  share?: boolean // 在 fnOS 文件管理的“应用文件”里提供证书文件
+  share_dirs?: string[] // 已写入的文件夹（相对共享目录），一个域名一个
+  share_root?: string // 共享目录的实际路径
+  share_error?: string
 }
 
 export type CertInput =
@@ -133,6 +137,7 @@ export interface Api {
   deleteCert(id: string): Promise<void>
   /** 导出证书和私钥（ZIP）。后端记日志。 */
   exportCert(id: string): Promise<Blob>
+  setCertShare(id: string, share: boolean): Promise<Certificate>
   rootCAUrl(): string
 
   listProviders(): Promise<Provider[]>
