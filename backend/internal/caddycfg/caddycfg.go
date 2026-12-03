@@ -31,7 +31,7 @@ func Build(st *model.State, secrets SecretFunc, storageDir string) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	servers, err := buildServers(st, LoadIssued(st, secrets, storageDir))
+	servers, err := buildServers(st, LoadIssued(st, secrets, storageDir), browseTemplatePath(storageDir))
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ type serverKey struct {
 	port  int
 }
 
-func buildServers(st *model.State, all []Issued) (map[string]any, error) {
+func buildServers(st *model.State, all []Issued, browseTpl string) (map[string]any, error) {
 	routes := map[serverKey][]any{}
 	tlsPolicies := map[serverKey][]any{}
 	samePort := map[int]bool{}
@@ -170,7 +170,7 @@ func buildServers(st *model.State, all []Issued) (map[string]any, error) {
 		if !s.Enabled {
 			continue
 		}
-		main, err := siteHandler(s)
+		main, err := siteHandler(s, browseTpl)
 		if err != nil {
 			return nil, err
 		}
@@ -251,7 +251,7 @@ func hostForURL(h string) string {
 	return h
 }
 
-func siteHandler(s model.Site) (map[string]any, error) {
+func siteHandler(s model.Site, browseTpl string) (map[string]any, error) {
 	switch s.Kind {
 	case model.KindProxy:
 		u, err := url.Parse(s.Upstream)
@@ -268,7 +268,13 @@ func siteHandler(s model.Site) (map[string]any, error) {
 	case model.KindDir:
 		h := map[string]any{"handler": "file_server", "root": s.Dir}
 		if s.Browse {
-			h["browse"] = map[string]any{}
+			h["browse"] = map[string]any{"template_file": browseTpl}
+			// 所有站点共用一个模板，是否渲染 README 通过请求变量告诉模板
+			if !s.NoReadme {
+				return map[string]any{"handler": "subroute", "routes": []any{map[string]any{"handle": []any{
+					map[string]any{"handler": "vars", readmeVar: "1"}, h,
+				}}}}, nil
+			}
 		}
 		return h, nil
 	default:

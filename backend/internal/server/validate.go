@@ -143,7 +143,7 @@ func validateSite(st *model.State, s *model.Site) error {
 		if p, _ := strconv.Atoi(m[3]); p < 1 || p > 65535 {
 			return fmt.Errorf("后端端口范围 1–65535")
 		}
-		s.Dir, s.Browse = "", false
+		s.Dir, s.Browse, s.NoReadme = "", false, false
 	case model.KindDir:
 		d := strings.TrimSpace(s.Dir)
 		if d == "" {

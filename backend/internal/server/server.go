@@ -59,6 +59,9 @@ func New(p platform.Platform, st *store.Store, eng *engine.Engine, version, buil
 		s.logs.add(lvWarn, catService, "state.json 读取失败，已改用 state.json.bak")
 	}
 	eng.OnCertEvent(s.onCertEvent)
+	if err := caddycfg.WriteBrowseTemplate(st.CaddyDir()); err != nil {
+		s.logs.add(lvError, catService, "写入目录列表模板失败："+err.Error())
+	}
 	if err := s.reload(false); err != nil {
 		s.logs.add(lvError, catService, "启动时加载配置失败："+err.Error())
 	}

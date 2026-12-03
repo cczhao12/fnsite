@@ -80,6 +80,7 @@ type Site struct {
 	Upstream string `json:"upstream"` // 反向代理：http(s)://host:port
 	Dir      string `json:"dir"`      // 静态目录：绝对路径
 	Browse   bool   `json:"browse"`
+	NoReadme bool   `json:"no_readme,omitempty"` // 反着存，旧数据没有这个字段时默认渲染 README
 	HSTS     bool   `json:"hsts"`
 	CertID   string `json:"cert_id"` // 空表示自动选择
 	Enabled  bool   `json:"enabled"`

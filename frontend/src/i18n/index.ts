@@ -170,6 +170,8 @@ export const T = {
     dirPick: '选择',
     dirTip: '以只读方式提供目录里的文件。',
     browse: '显示目录列表',
+    readme: '渲染 README',
+    readmeTip: '目录里有 README.md 时，在文件列表下方显示它的内容。',
     enabled: '启用',
     remove: '删除站点',
     removeConfirm: (h: string) => `删除站点 ${h}？`,

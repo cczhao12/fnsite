@@ -26,6 +26,7 @@ export interface Site {
   upstream: string // 反向代理：http://host:port
   dir: string // 静态目录：绝对路径
   browse: boolean // 静态目录：显示目录列表
+  no_readme?: boolean // 静态目录：不渲染 README.md（反着存，默认渲染）
   hsts: boolean
   cert_id: string // 空 = 自动
   enabled: boolean
