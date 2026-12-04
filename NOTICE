@@ -15,6 +15,7 @@ Backend
 - libdns/alidns (https://github.com/libdns/alidns) - MIT License, Copyright (c) 2020 Yu Zhu
 - libdns/tencentcloud (https://github.com/libdns/tencentcloud) - MIT License, Copyright (c) 2020 Levi.Lu
 - libdns/cloudflare (https://github.com/libdns/cloudflare) - MIT License, Copyright (c) 2020 Matthew Holt
+- go-pkcs12 (https://github.com/SSLMate/go-pkcs12) - BSD 3-Clause License, Copyright (c) 2015, 2018, 2019 Opsmate, Inc.; Copyright (c) 2009 The Go Authors
 - Their transitive Go dependencies, under their respective licenses
   (see the go.sum file in the source repository).
 

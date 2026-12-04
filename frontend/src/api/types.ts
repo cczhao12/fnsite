@@ -28,6 +28,7 @@ export interface Site {
   browse: boolean // 静态目录：显示目录列表
   no_readme?: boolean // 静态目录：不渲染 README.md（反着存，默认渲染）
   hsts: boolean
+  mtls?: boolean // 只允许带有效客户端证书的设备访问
   cert_id: string // 空 = 自动
   enabled: boolean
   issues: SiteIssue[]
@@ -56,6 +57,24 @@ export interface Certificate {
   share_dirs?: string[] // 已写入的文件夹（相对共享目录），一个域名一个
   share_root?: string // 共享目录的实际路径
   share_error?: string
+}
+
+/** 客户端证书（mTLS）。私钥不保存，只在签发时返回一次 .p12。 */
+export interface ClientCert {
+  id: string
+  name: string
+  state: 'ok' | 'revoked' | 'expired'
+  issued_at: string
+  not_after: string
+  forever: boolean
+  revoked_at?: string
+  sites: string[] // 能访问的站点 ID；空表示所有开启了 mTLS 的站点
+}
+
+export interface IssuedClient {
+  client: ClientCert
+  p12: string // base64
+  password: string
 }
 
 export type CertInput =
@@ -140,6 +159,13 @@ export interface Api {
   exportCert(id: string): Promise<Blob>
   setCertShare(id: string, share: boolean): Promise<Certificate>
   rootCAUrl(): string
+
+  listClients(): Promise<ClientCert[]>
+  /** years 为 0 表示永久。 */
+  issueClient(name: string, years: number, sites: string[]): Promise<IssuedClient>
+  setClientSites(id: string, sites: string[]): Promise<ClientCert>
+  revokeClient(id: string): Promise<ClientCert>
+  deleteClient(id: string): Promise<void>
 
   listProviders(): Promise<Provider[]>
   listCredentials(): Promise<Credential[]>

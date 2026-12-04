@@ -2,12 +2,17 @@
 package caddycfg
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"sort"
 	"strconv"
+	"time"
 
 	"sitestation/internal/model"
 	"sitestation/internal/providers"
@@ -31,7 +36,11 @@ func Build(st *model.State, secrets SecretFunc, storageDir string) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	servers, err := buildServers(st, LoadIssued(st, secrets, storageDir), browseTemplatePath(storageDir))
+	mt, err := buildMTLS(st, secrets)
+	if err != nil {
+		return nil, err
+	}
+	servers, err := buildServers(st, LoadIssued(st, secrets, storageDir), browseTemplatePath(storageDir), mt)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +176,79 @@ type serverKey struct {
 	port  int
 }
 
-func buildServers(st *model.State, all []Issued, browseTpl string) (map[string]any, error) {
+// mtls 是开了 mTLS 的站点的校验材料：客户端 CA 和有效的客户端证书，每个站点按证书的可访问范围取自己的名单。
+type mtls struct {
+	ca     string // base64 DER
+	leaves []leaf
+}
+
+type leaf struct {
+	pem  string
+	fp   string // SHA-256 指纹（小写十六进制，和 Caddy 占位符一致）
+	cert model.ClientCert
+}
+
+// forSite 返回这个站点的握手校验配置和允许的证书指纹：证书由客户端 CA 签发，且在这个站点的名单里（名单为空时全部拒绝）。
+func (m *mtls) forSite(siteID string) (map[string]any, []string) {
+	var pems, fps []string
+	for _, l := range m.leaves {
+		if l.cert.Allows(siteID) {
+			pems = append(pems, l.pem)
+			fps = append(fps, l.fp)
+		}
+	}
+	v := map[string]any{"verifier": "leaf"}
+	if len(pems) > 0 {
+		v["leaf_certs_loaders"] = []any{map[string]any{"loader": "pem", "certificates": pems}}
+	}
+	return map[string]any{
+		"ca":        map[string]any{"provider": "inline", "trusted_ca_certs": []string{m.ca}},
+		"mode":      "require_and_verify",
+		"verifiers": []any{v},
+	}, fps
+}
+
+// buildMTLS：TLS 握手要求证书由客户端 CA 签发且在允许名单里（名单为空时全部拒绝）。没有站点开 mTLS 时返回 nil。
+func buildMTLS(st *model.State, secrets SecretFunc) (*mtls, error) {
+	need := false
+	for _, s := range st.Sites {
+		need = need || (s.Enabled && s.HTTPS() && s.MTLS)
+	}
+	if !need {
+		return nil, nil
+	}
+	v, err := secrets(model.ClientCASecret)
+	if err != nil {
+		return nil, fmt.Errorf("读取客户端 CA 失败：%w", err)
+	}
+	ca, err := pemDER(v["cert_pem"])
+	if err != nil {
+		return nil, fmt.Errorf("客户端 CA：%w", err)
+	}
+	m := &mtls{ca: base64.StdEncoding.EncodeToString(ca)}
+	now := time.Now()
+	for _, c := range st.ClientCerts {
+		if !c.Valid(now) {
+			continue
+		}
+		der, err := pemDER(c.CertPEM)
+		if err != nil {
+			return nil, fmt.Errorf("客户端证书“%s”：%w", c.Name, err)
+		}
+		m.leaves = append(m.leaves, leaf{pem: c.CertPEM, fp: fmt.Sprintf("%x", sha256.Sum256(der)), cert: c})
+	}
+	return m, nil
+}
+
+func pemDER(s string) ([]byte, error) {
+	b, _ := pem.Decode([]byte(s))
+	if b == nil || b.Type != "CERTIFICATE" {
+		return nil, errors.New("证书格式不对")
+	}
+	return b.Bytes, nil
+}
+
+func buildServers(st *model.State, all []Issued, browseTpl string, mt *mtls) (map[string]any, error) {
 	routes := map[serverKey][]any{}
 	tlsPolicies := map[serverKey][]any{}
 	samePort := map[int]bool{}
@@ -188,6 +269,21 @@ func buildServers(st *model.State, all []Issued, browseTpl string) (map[string]a
 				"response": map[string]any{"set": map[string]any{"Strict-Transport-Security": []string{"max-age=31536000"}}},
 			}, main}
 		}
+		var clientAuth map[string]any
+		if s.HTTPS() && s.MTLS && mt != nil {
+			var fps []string
+			clientAuth, fps = mt.forSite(s.ID)
+			// 握手时的校验按 SNI 生效；用别的域名握手、Host 写这个站点就能绕过，所以路由再按客户端证书指纹核对一次。
+			// 用 IP 访问时没有 SNI，不能用 strict_sni_host。不匹配回 421，浏览器会重新建立连接（例如 HTTP/2 连接复用时）。
+			if len(fps) > 0 {
+				routes[k] = append(routes[k], map[string]any{
+					"match":    []any{map[string]any{"host": []string{s.Host}, "vars": map[string]any{"{http.request.tls.client.fingerprint}": fps}}},
+					"handle":   handle,
+					"terminal": true,
+				})
+			}
+			handle = []any{map[string]any{"handler": "static_response", "status_code": 421, "close": true}}
+		}
 		routes[k] = append(routes[k], map[string]any{"match": hostMatch, "handle": handle, "terminal": true})
 		if s.SamePortRedirect() {
 			samePort[s.Port] = true
@@ -199,10 +295,14 @@ func buildServers(st *model.State, all []Issued, browseTpl string) (map[string]a
 					// 用 IP 访问时客户端不发 SNI：按 sni:[""] + 本机地址匹配，certmagic 也按本机地址找证书再按序列号挑
 					match = map[string]any{"sni": []string{""}, "local_ip": map[string]any{"ranges": []string{s.Host}}}
 				}
-				tlsPolicies[k] = append(tlsPolicies[k], map[string]any{
+				pol := map[string]any{
 					"match":                 match,
 					"certificate_selection": map[string]any{"serial_number": serials},
-				})
+				}
+				if clientAuth != nil {
+					pol["client_authentication"] = clientAuth
+				}
+				tlsPolicies[k] = append(tlsPolicies[k], pol)
 			}
 			if from := s.RedirectFrom(); from > 0 {
 				target := "https://" + hostForURL(s.Host)

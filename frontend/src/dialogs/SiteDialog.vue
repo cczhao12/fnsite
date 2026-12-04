@@ -32,6 +32,7 @@ const f = reactive({
   browse: true,
   readme: true,
   hsts: false,
+  mtls: false,
   cert_id: '',
   enabled: true,
 })
@@ -50,14 +51,14 @@ watch(
     if (!s) {
       Object.assign(f, {
         id: '', name: '', host: '', proto: 'http', port: defPort('http'), redirect: false,
-        kind: 'proxy', upProto: 'http', upHost: '', upPort: '', dir: '', browse: true, readme: true, hsts: false, cert_id: '', enabled: true,
+        kind: 'proxy', upProto: 'http', upHost: '', upPort: '', dir: '', browse: true, readme: true, hsts: false, mtls: false, cert_id: '', enabled: true,
       })
       return
     }
     Object.assign(f, {
       id: s.id, name: s.name, host: s.host, proto: s.proto, port: String(s.port),
       redirect: s.redirect,
-      kind: s.kind, ...splitUpstream(s.upstream), dir: s.dir, browse: s.browse, readme: !s.no_readme, hsts: s.hsts, cert_id: s.cert_id, enabled: s.enabled,
+      kind: s.kind, ...splitUpstream(s.upstream), dir: s.dir, browse: s.browse, readme: !s.no_readme, hsts: s.hsts, mtls: !!s.mtls, cert_id: s.cert_id, enabled: s.enabled,
     })
   },
 )
@@ -143,6 +144,7 @@ function input(): SiteInput {
     browse: f.kind === 'dir' && f.browse,
     no_readme: f.kind === 'dir' && f.browse && !f.readme,
     hsts: isHttps.value && f.hsts,
+    mtls: isHttps.value && f.mtls,
     cert_id: isHttps.value ? f.cert_id : '',
     enabled: f.enabled,
   }
@@ -229,6 +231,7 @@ async function remove() {
         <div class="opts">
           <span class="og"><label class="opt"><Toggle v-model="f.redirect" :label="D.redirect" /><span class="ot">{{ D.redirect }}</span></label><Tip :text="D.redirectTip" /></span>
           <span class="og"><label class="opt"><Toggle v-model="f.hsts" label="HSTS" /><span class="ot">HSTS</span></label><Tip :text="D.hstsTip" /></span>
+          <span class="og"><label class="opt"><Toggle v-model="f.mtls" :label="D.clientAuth" /><span class="ot">{{ D.clientAuth }}</span></label><Tip :text="D.clientAuthTip" /></span>
         </div>
       </FormRow>
     </template>

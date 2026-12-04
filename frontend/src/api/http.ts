@@ -59,6 +59,12 @@ export const httpApi: Api = {
   },
   rootCAUrl: () => './api/root-ca.crt',
 
+  listClients: () => req('GET', 'clients'),
+  issueClient: (name, years, sites) => req('POST', 'clients', { name, years, sites }),
+  setClientSites: (id, sites) => req('PUT', `clients/${enc(id)}/sites`, { sites }),
+  revokeClient: (id) => req('PUT', `clients/${enc(id)}/revoke`),
+  deleteClient: (id) => req('DELETE', `clients/${enc(id)}`),
+
   listProviders: () => req('GET', 'providers'),
   listCredentials: () => req('GET', 'credentials'),
   saveCredential: (c) => (c.id ? req('PUT', `credentials/${enc(c.id)}`, c) : req('POST', 'credentials', c)),

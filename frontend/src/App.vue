@@ -14,7 +14,7 @@ import Settings from './pages/Settings.vue'
 import Sites from './pages/Sites.vue'
 import { api } from './api'
 import { checkUpdate, setArch, update } from './lib/update'
-import { data, loadAll, page, type Page } from './store'
+import { clientAlerts, data, loadAll, page, type Page } from './store'
 
 onMounted(() => {
   loadAll()
@@ -27,7 +27,7 @@ onMounted(() => {
     .catch(() => {})
 })
 
-const certIssues = computed(() => data.certs.filter((c) => c.state === 'failed' || c.state === 'expiring' || c.state === 'expired').length)
+const certIssues = computed(() => data.certs.filter((c) => c.state === 'failed' || c.state === 'expiring' || c.state === 'expired').length + clientAlerts.value.length)
 
 const navs: { page: Page; icon: IconName; gapBefore?: boolean }[] = [
   { page: 'home', icon: 'home' },

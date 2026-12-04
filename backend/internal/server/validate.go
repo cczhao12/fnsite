@@ -110,7 +110,7 @@ func validateSite(st *model.State, s *model.Site) error {
 		return fmt.Errorf("端口范围 1–65535")
 	}
 	if !s.HTTPS() {
-		s.Redirect, s.HSTS, s.CertID = false, false, ""
+		s.Redirect, s.HSTS, s.MTLS, s.CertID = false, false, false, ""
 	}
 	for _, o := range st.Sites {
 		if o.ID == s.ID {

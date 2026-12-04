@@ -1,7 +1,10 @@
 // Package model 定义 state.json 的数据结构（内核，不依赖任何平台）。
 package model
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 const SchemaVersion = 1
 
@@ -13,6 +16,7 @@ type State struct {
 	Credentials   []Credential  `json:"credentials"`
 	Certificates  []Certificate `json:"certificates"`
 	Sites         []Site        `json:"sites"`
+	ClientCerts   []ClientCert  `json:"client_certs,omitempty"`
 }
 
 type Settings struct {
@@ -59,6 +63,30 @@ type Certificate struct {
 // SecretKey 是证书在 secrets/ 里的文件名（不带 .json）。
 func (c Certificate) SecretKey() string { return "cert-" + c.ID }
 
+// ClientCert 是客户端 CA 签发的一张客户端证书（mTLS）。证书是公开信息存在这里；私钥不保存，CA 私钥在 secrets/client-ca.json。
+type ClientCert struct {
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	CertPEM   string     `json:"cert_pem"`
+	IssuedAt  time.Time  `json:"issued_at"`
+	NotAfter  time.Time  `json:"not_after"`
+	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	Sites     []string   `json:"sites,omitempty"` // 能访问的站点 ID；空表示所有开启了 mTLS 的站点
+}
+
+// Allows：这张证书能不能访问这个站点（不管有没有吊销、过期）。
+func (c ClientCert) Allows(siteID string) bool {
+	return len(c.Sites) == 0 || slices.Contains(c.Sites, siteID)
+}
+
+// Valid：没吊销、没过期，站点只接受这些证书。
+func (c ClientCert) Valid(now time.Time) bool {
+	return c.RevokedAt == nil && now.Before(c.NotAfter)
+}
+
+// ClientCASecret 是客户端 CA 在 secrets/ 里的文件名。
+const ClientCASecret = "client-ca"
+
 const (
 	ProtoHTTP  = "http"
 	ProtoHTTPS = "https"
@@ -83,7 +111,8 @@ type Site struct {
 	Browse   bool   `json:"browse"`
 	NoReadme bool   `json:"no_readme,omitempty"` // 反着存，旧数据没有这个字段时默认渲染 README
 	HSTS     bool   `json:"hsts"`
-	CertID   string `json:"cert_id"` // 空表示自动选择
+	MTLS     bool   `json:"mtls,omitempty"` // 只允许带有效客户端证书的设备访问
+	CertID   string `json:"cert_id"`        // 空表示自动选择
 	Enabled  bool   `json:"enabled"`
 }
 
@@ -144,5 +173,13 @@ func (s *State) Clone() *State {
 		c.Certificates[i].Names = append([]string(nil), s.Certificates[i].Names...)
 	}
 	c.Sites = append([]Site{}, s.Sites...)
+	c.ClientCerts = append([]ClientCert(nil), s.ClientCerts...)
+	for i := range c.ClientCerts {
+		c.ClientCerts[i].Sites = append([]string(nil), s.ClientCerts[i].Sites...)
+		if t := s.ClientCerts[i].RevokedAt; t != nil {
+			tt := *t
+			c.ClientCerts[i].RevokedAt = &tt
+		}
+	}
 	return &c
 }

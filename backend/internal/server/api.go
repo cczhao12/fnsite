@@ -47,6 +47,12 @@ func (s *Server) routes(mux *http.ServeMux, api string) {
 	h("PUT /certs/{id}/share", s.setCertShare)
 	h("GET /root-ca.crt", s.rootCA)
 
+	h("GET /clients", s.listClients)
+	h("POST /clients", s.issueClient)
+	h("PUT /clients/{id}/revoke", s.revokeClient)
+	h("PUT /clients/{id}/sites", s.setClientSites)
+	h("DELETE /clients/{id}", s.deleteClient)
+
 	h("GET /providers", s.listProviders)
 	h("GET /credentials", s.listCreds)
 	h("POST /credentials", s.saveCred)
@@ -137,6 +143,11 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) error {
 		if in.Kind == model.KindDir {
 			if err := s.p.CheckDir(in.Dir); err != nil {
 				return badRequest("%s", err.Error())
+			}
+		}
+		if in.MTLS {
+			if _, err := s.clientCA(c); err != nil {
+				return err
 			}
 		}
 		if isNew {

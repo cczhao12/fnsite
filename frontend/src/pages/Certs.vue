@@ -1,19 +1,21 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, ref } from 'vue'
-import { api, type Certificate, type Credential } from '../api'
+import { api, type Certificate, type ClientCert, type Credential } from '../api'
 import CredForm from '../components/CredForm.vue'
 import Empty from '../components/Empty.vue'
 import Icon from '../components/Icon.vue'
+import FormRow from '../components/FormRow.vue'
 import Modal from '../components/Modal.vue'
 import Status from '../components/Status.vue'
 import Tip from '../components/Tip.vue'
 import Toggle from '../components/Toggle.vue'
+import ClientScope from '../components/ClientScope.vue'
 import { copyText } from '../lib/clipboard'
 import { openInFileManager } from '../lib/host'
 import { T } from '../i18n'
-import { certCovers, usable } from '../lib/cert'
-import { caName, certSourceSub, certStatus, expireText, fmtTime, maskKey, siteAddr } from '../lib/view'
+import { certCovers, daysLeft, usable } from '../lib/cert'
+import { caName, certSourceSub, certStatus, expireText, fmtDate, fmtTime, maskKey, siteAddr } from '../lib/view'
 import { certChoices } from '../lib/certopts'
 import { hostError } from '../lib/validate'
 import { certById, certTab, credById, data, errText, openCert, openSite, providerById, refresh, run } from '../store'
@@ -23,7 +25,126 @@ const providerName = (id: string) => providerById.value.get(id)?.name ?? id
 
 const filter = ref<'all' | 'acme' | 'upload' | 'self'>('all')
 const selCert = ref('')
-const q = ref({ certs: '', creds: '' })
+const q = ref({ certs: '', clients: '', creds: '' })
+
+// —— 客户端证书（mTLS）——
+const CL = T.clients
+const selClient = ref('')
+const curClient = computed(() => data.clients.find((c) => c.id === selClient.value))
+const clientRows = computed(() => data.clients.filter((c) => has(q.value.clients.trim().toLowerCase(), [c.name])))
+function clientStatus(c: ClientCert): { dot: 'ok' | 'warn' | 'error' | 'off'; text: string } {
+  if (c.state === 'revoked') return { dot: 'off', text: CL.revoked }
+  if (c.state === 'expired') return { dot: 'error', text: CL.expired }
+  const d = c.forever ? undefined : daysLeft(c.not_after)
+  if (d !== undefined && d <= 30) return { dot: 'warn', text: CL.expiring(d) }
+  return { dot: 'ok', text: CL.ok }
+}
+const issueOpen = ref(false)
+const issueName = ref('')
+const issueYears = ref(1)
+const issueScope = ref<string[]>([])
+// 列表里的“可访问”：全部，或站点名（站点删了或关了 mTLS 的不算）
+function scopeText(c: ClientCert): string {
+  if (!c.sites.length) return CL.scopeAllShort
+  const names = c.sites
+    .map((id) => data.sites.find((x) => x.id === id && x.proto === 'https' && x.mtls))
+    .filter((x) => !!x)
+    .map((x) => x.name || x.host)
+  if (!names.length) return CL.scopeEmpty
+  return names.length > 2 ? CL.scopeMore(names[0], names.length) : names.join('、')
+}
+const scopeOpen = ref(false)
+const scopeEdit = ref<string[]>([])
+function openScope() {
+  const c = curClient.value
+  if (!c) return
+  scopeEdit.value = [...c.sites]
+  scopeOpen.value = true
+}
+async function saveScope() {
+  const c = curClient.value
+  if (!c) return
+  if (await run(() => api.setClientSites(c.id, scopeEdit.value), T.common.saved)) {
+    scopeOpen.value = false
+    await refresh()
+  }
+}
+const issuing = ref(false)
+// 签发结果（含私钥的 .p12）只留在这个弹窗里，关掉就丢掉
+const issued = ref<{ file: string; password: string; blob: Blob } | null>(null)
+const savedOk = ref(false) // 勾选“我已妥善保存”后才能关闭，免得误关后拿不回来
+function openIssue() {
+  issueName.value = ''
+  issueYears.value = 1
+  issueScope.value = []
+  issued.value = null
+  savedOk.value = false
+  issueOpen.value = true
+}
+function closeIssue() {
+  if (issued.value && !savedOk.value) return
+  issueOpen.value = false
+  issued.value = null
+}
+async function doIssue() {
+  issuing.value = true
+  try {
+    const r = await api.issueClient(issueName.value.trim(), issueYears.value, issueScope.value)
+    const bin = Uint8Array.from(atob(r.p12), (ch) => ch.charCodeAt(0))
+    issued.value = { file: `${r.client.name.replace(/[\/:*?"<>|]/g, '_')}.p12`, password: r.password, blob: new Blob([bin], { type: 'application/x-pkcs12' }) }
+    selClient.value = ''
+    await refresh()
+  } catch (e) {
+    ElMessageBox.alert(errText(e))
+  }
+  issuing.value = false
+}
+function saveBlob(blob: Blob, name: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+function downloadP12() {
+  if (issued.value) saveBlob(issued.value.blob, issued.value.file)
+}
+// 密码单独存一个文件，不和 .p12 放在一起
+function downloadPw() {
+  if (!issued.value) return
+  const name = issued.value.file.replace(/\.p12$/, '')
+  saveBlob(new Blob([issued.value.password + '\n'], { type: 'text/plain' }), CL.pwFile(name))
+}
+async function copyPw() {
+  if (issued.value && (await copyText(issued.value.password))) ElMessage.success(CL.copied)
+}
+const revokeOpen = ref(false)
+async function doRevoke() {
+  const c = curClient.value
+  if (!c) return
+  if (await run(() => api.revokeClient(c.id), CL.revokedOk)) {
+    revokeOpen.value = false
+    await refresh()
+  }
+}
+async function removeClient() {
+  const c = curClient.value
+  if (!c) return
+  try {
+    await ElMessageBox.confirm(CL.removeConfirm(c.name), CL.remove, {
+      confirmButtonText: T.common.delete,
+      cancelButtonText: T.common.cancel,
+      confirmButtonClass: 'el-button--danger',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  if (await run(() => api.deleteClient(c.id), T.common.deleted)) {
+    selClient.value = ''
+    await refresh()
+  }
+}
 const has = (k: string, vals: (string | undefined)[]) => !k || vals.some((v) => v?.toLowerCase().includes(k))
 const certRows = computed(() => {
   const k = q.value.certs.trim().toLowerCase()
@@ -214,8 +335,9 @@ function credKey(c: Credential): string {
   <section class="page">
     <div class="ptabs">
       <span :class="{ on: certTab === 'certs' }" @click="certTab = 'certs'">{{ C.tabCerts }}<em>{{ data.certs.length }}</em></span>
+      <span :class="{ on: certTab === 'clients' }" @click="certTab = 'clients'">{{ CL.tab }}<em>{{ data.clients.length }}</em></span>
       <span :class="{ on: certTab === 'creds' }" @click="certTab = 'creds'">{{ C.tabCreds }}<em>{{ data.creds.length }}</em></span>
-      <input v-if="certTab === 'certs' ? data.certs.length : data.creds.length" v-model="q[certTab]" class="search tsearch" :placeholder="certTab === 'certs' ? C.search : T.creds.search" />
+      <input v-if="certTab === 'certs' ? data.certs.length : certTab === 'clients' ? data.clients.length : data.creds.length" v-model="q[certTab]" class="search tsearch" :placeholder="certTab === 'certs' ? C.search : certTab === 'clients' ? CL.search : T.creds.search" />
     </div>
 
     <template v-if="certTab === 'certs'">
@@ -320,6 +442,99 @@ function credKey(c: Credential): string {
       <Empty v-else icon="cert" :title="C.empty" :desc="C.emptyDesc">
         <button class="btn pri" @click="openCert()"><Icon name="plus" />{{ T.home.addCert }}</button>
       </Empty>
+    </template>
+
+    <template v-else-if="certTab === 'clients'">
+      <template v-if="data.clients.length">
+        <div class="bar">
+          <button class="btn" @click="openIssue"><Icon name="plus" />{{ CL.issue }}</button>
+          <button class="btn" :disabled="!curClient || curClient.state !== 'ok'" @click="openScope">{{ CL.editScope }}</button>
+          <button class="btn" :disabled="!curClient || curClient.state !== 'ok'" @click="revokeOpen = true">{{ CL.revoke }}</button>
+          <button class="btn" :disabled="!curClient || curClient.state === 'ok'" @click="removeClient">{{ CL.remove }}</button>
+          <div class="r note">{{ CL.desc }}</div>
+        </div>
+        <div class="scroll">
+          <table class="tbl click">
+            <thead>
+              <tr>
+                <th>{{ CL.colName }}</th>
+                <th>{{ CL.colState }}</th>
+                <th>{{ CL.colScope }}</th>
+                <th>{{ CL.colIssued }}</th>
+                <th>{{ CL.colExpire }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in clientRows" :key="c.id" :class="{ sel: selClient === c.id }" @click="selClient = selClient === c.id ? '' : c.id">
+                <td class="b0 nw">{{ c.name }}</td>
+                <td><Status :dot="clientStatus(c).dot" :text="clientStatus(c).text" /></td>
+                <td>{{ scopeText(c) }}</td>
+                <td>{{ fmtDate(c.issued_at) }}</td>
+                <td>{{ c.forever ? CL.forever : fmtDate(c.not_after) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+      <Empty v-else icon="cert" :title="CL.empty" :desc="CL.emptyDesc">
+        <button class="btn pri" @click="openIssue"><Icon name="plus" />{{ CL.issue }}</button>
+      </Empty>
+
+      <Modal :open="issueOpen" :title="CL.dlgTitle" small @close="closeIssue">
+        <div class="issue-body">
+        <template v-if="!issued">
+          <FormRow :label="CL.name" required>
+            <input v-model="issueName" class="inp" :placeholder="CL.namePh" />
+          </FormRow>
+          <FormRow :label="CL.valid">
+            <el-select v-model="issueYears" style="width: 100%">
+              <el-option v-for="n in [1, 2, 5, 10, 0]" :key="n" :label="CL.years(n)" :value="n" />
+            </el-select>
+          </FormRow>
+          <FormRow :label="CL.scope">
+            <ClientScope v-model="issueScope" />
+          </FormRow>
+        </template>
+        <template v-else>
+          <div class="banner ok"><span class="bi">✓</span><span>{{ CL.doneTitle }}</span></div>
+          <div class="p12">
+            <span class="k">{{ CL.fileLabel }}</span>
+            <span class="v"><span class="mono">{{ issued.file }}</span><button class="btn sm" @click="downloadP12">{{ CL.download }}</button></span>
+            <span class="k">{{ CL.password }}</span>
+            <span class="v"><span class="mono pw">{{ issued.password }}</span><button class="btn sm" @click="copyPw">{{ CL.copy }}</button><button class="btn sm" @click="downloadPw">{{ CL.download }}</button></span>
+          </div>
+          <div class="muted keynote">{{ CL.keyNote }}</div>
+        </template>
+        </div>
+        <template #footer>
+          <template v-if="!issued">
+            <button class="btn" @click="closeIssue">{{ T.common.cancel }}</button>
+            <button class="btn pri" :disabled="!issueName.trim() || issuing" @click="doIssue">{{ CL.issue }}</button>
+          </template>
+          <template v-else>
+            <el-checkbox v-model="savedOk" :label="CL.saved" class="saved" />
+            <button class="btn pri" :disabled="!savedOk" @click="closeIssue">{{ T.common.done }}</button>
+          </template>
+        </template>
+      </Modal>
+
+      <Modal :open="scopeOpen" :title="CL.scopeTitle(curClient?.name ?? '')" small @close="scopeOpen = false">
+        <FormRow :label="CL.scope">
+          <ClientScope v-model="scopeEdit" />
+        </FormRow>
+        <template #footer>
+          <button class="btn" @click="scopeOpen = false">{{ T.common.cancel }}</button>
+          <button class="btn pri" @click="saveScope">{{ T.common.save }}</button>
+        </template>
+      </Modal>
+
+      <Modal :open="revokeOpen" :title="CL.revoke" small @close="revokeOpen = false">
+        <div class="kv-text">{{ CL.revokeConfirm(curClient?.name ?? '') }}</div>
+        <template #footer>
+          <button class="btn" @click="revokeOpen = false">{{ T.common.cancel }}</button>
+          <button class="btn pri" @click="doRevoke">{{ CL.revoke }}</button>
+        </template>
+      </Modal>
     </template>
 
     <template v-else>
@@ -573,6 +788,38 @@ function credKey(c: Credential): string {
   margin-left: auto;
   align-self: center;
   margin-top: -12px;
+}
+/* 签发前后两步同高，弹窗不跳 */
+.issue-body {
+  min-height: 186px;
+}
+.saved {
+  margin-right: 8px;
+  height: auto;
+}
+.p12 {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 10px 12px;
+  align-items: center;
+  margin-top: 16px;
+  font-size: 13px;
+}
+.p12 .k {
+  color: var(--text-3);
+}
+.p12 .v {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-0);
+}
+.p12 .pw {
+  font-size: 14px;
+}
+.keynote {
+  margin-top: 14px;
+  font-size: 12px;
 }
 .cbody .root {
   display: flex;

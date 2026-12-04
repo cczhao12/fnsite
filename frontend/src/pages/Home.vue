@@ -6,7 +6,7 @@ import { T } from '../i18n'
 import { daysLeft } from '../lib/cert'
 import type { Dot } from '../lib/view'
 import { fmtShort, siteStatus, uptime } from '../lib/view'
-import { certTab, data, go, openCert, openSite } from '../store'
+import { certTab, clientAlerts, data, go, openCert, openSite } from '../store'
 
 const H = T.home
 const firstRun = computed(() => !data.sites.length && !data.certs.length)
@@ -52,6 +52,14 @@ const todos = computed<Todo[]>(() => {
     if (c.state === 'failed') out.push({ key: c.id, dot: 'error', title: H.tCertFailed(c.names[0]), sub: c.error ? `${c.error} · ${H.tCertFailedSub(c.sites.length)}` : H.tCertFailedSub(c.sites.length), action: H.handle, act: toCerts })
     if (c.state === 'expired') out.push({ key: c.id, dot: 'error', title: H.tCertExpired(c.names[0]), sub: H.tCertExpiringSub, action: H.view, act: toCerts })
     if (c.state === 'expiring') out.push({ key: c.id, dot: 'warn', title: H.tCertExpiring(c.names[0], daysLeft(c.not_after) ?? 0), sub: H.tCertExpiringSub, action: H.view, act: toCerts })
+  }
+  const toClients = () => {
+    certTab.value = 'clients'
+    go('certs')
+  }
+  for (const c of clientAlerts.value) {
+    if (c.state === 'expired') out.push({ key: c.id, dot: 'error', title: H.tClientExpired(c.name), sub: H.tClientExpiredSub, action: H.view, act: toClients })
+    else out.push({ key: c.id, dot: 'warn', title: H.tClientExpiring(c.name, daysLeft(c.not_after) ?? 0), sub: H.tClientSub, action: H.view, act: toClients })
   }
   for (const s of data.sites) {
     if (!s.enabled) continue

@@ -5,6 +5,7 @@ import { sitePorts } from '../lib/validate'
 import type {
   Api,
   Certificate,
+  ClientCert,
   CertInput,
   Credential,
   CredentialInput,
@@ -58,6 +59,7 @@ interface DB {
   settings: Settings
   creds: Credential[]
   certs: Certificate[]
+  clients: ClientCert[]
   sites: Site[]
   logs: LogEntry[]
   startedAt: string
@@ -100,17 +102,23 @@ function seed(): DB {
       { id: 'c5', source: 'upload', names: ['shop.example.com'], state: 'ok', not_after: iso(t + 21 * DAY), issuer: 'GlobalSign', sites: [] },
       { id: 'c6', source: 'self', names: ['nas.lan', '*.nas.lan', '192.168.1.10'], state: 'ok', not_after: iso(t + 7 * DAY), sites: [] },
     ],
+    clients: [
+      { id: 'k1', name: '我的 iPhone', state: 'ok', issued_at: iso(t - 2 * DAY), not_after: iso(t + 363 * DAY), forever: false, sites: [] },
+      { id: 'k2', name: '办公室电脑', state: 'ok', issued_at: iso(t - 14 * DAY), not_after: '9999-12-31T23:59:59Z', forever: true, sites: ['s1'] },
+      { id: 'k3', name: '家里的 iPad', state: 'ok', issued_at: iso(t - 345 * DAY), not_after: iso(t + 20 * DAY), forever: false, sites: ['s9'] },
+      { id: 'k4', name: '旧手机', state: 'revoked', issued_at: iso(t - 300 * DAY), not_after: iso(t + 65 * DAY), forever: false, revoked_at: iso(t - 30 * DAY), sites: [] },
+    ],
     sites: [
-      site({ id: 's1', name: 'Gitea', host: 'git.example.com', upstream: 'http://127.0.0.1:3000', redirect: true }),
-      site({ id: 's2', name: '相册', host: 'photos.example.com', port: 8443, upstream: 'http://192.168.1.20:2342' }),
+      site({ id: 's1', name: 'Gitea', host: 'git.example.com', upstream: 'http://127.0.0.1:3000', redirect: true, mtls: true }),
+      site({ id: 's2', name: '相册', host: 'photos.example.com', port: 8443, upstream: 'http://192.168.1.20:2342', mtls: true }),
       site({ id: 's3', name: 'yum / apt 源', host: 'mirror.example.com', kind: 'dir', dir: '/vol1/www/mirror', browse: true, redirect: true }),
       site({ id: 's4', name: '主页', host: 'example.com', kind: 'dir', dir: '/vol1/www/home' }),
       site({ id: 's5', host: 'shop.example.com', upstream: 'http://192.168.1.40:8080' }),
       site({ id: 's6', host: 'wiki.example.net', upstream: 'http://127.0.0.1:8090' }),
       site({ id: 's7', name: '下载站', host: '192.168.1.10', proto: 'http', port: 8080, kind: 'dir', dir: '/vol2/downloads', browse: true }),
       site({ id: 's8', host: 'test.example.io', upstream: 'http://127.0.0.1:9000' }),
-      site({ id: 's9', name: 'Home Assistant', host: 'home.lab.example.org', upstream: 'http://192.168.1.30:8123' }),
-      site({ id: 's10', name: '内网入口', host: 'nas.lan', upstream: 'https://127.0.0.1:5667' }),
+      site({ id: 's9', name: 'Home Assistant', host: 'home.lab.example.org', upstream: 'http://192.168.1.30:8123', mtls: true }),
+      site({ id: 's10', name: '内网入口', host: 'nas.lan', upstream: 'https://127.0.0.1:5667', mtls: true }),
       site({ id: 's11', name: '旧博客', host: 'old.example.com', proto: 'http', port: 80, upstream: 'http://127.0.0.1:2368', enabled: false }),
     ],
     logs: [
@@ -130,6 +138,7 @@ function emptyDB(): DB {
     settings: { default_http_port: 80, default_https_port: 443, resolvers: ['223.5.5.5', '119.29.29.29', '1.1.1.1', '8.8.8.8'], acme_email: '' },
     creds: [],
     certs: [],
+    clients: [],
     sites: [],
     logs: [{ time: iso(now() - 120000), level: 'info', category: 'service', message: '服务已启动' }],
   }
@@ -342,6 +351,40 @@ export const mockApi: Api = {
     return new Blob(['mock export'], { type: 'application/zip' })
   },
   rootCAUrl: () => 'data:application/x-x509-ca-cert,mock-root-ca',
+
+  listClients: () => delay(() => db.clients),
+  issueClient: (name, years, sites) =>
+    delay(() => {
+      const t = now()
+      const end = new Date(t)
+      end.setFullYear(end.getFullYear() + years)
+      const client: ClientCert = { id: newId('k'), name, state: 'ok', issued_at: iso(t), not_after: years ? end.toISOString() : '9999-12-31T23:59:59Z', forever: !years, sites }
+      db.clients.unshift(client)
+      log('info', 'cert', `admin 签发客户端证书“${name}”（${years ? years + ' 年' : '永久'}）`)
+      return { client, p12: btoa('mock p12'), password: 'k7Qm-2xPa-9wZt-H4nd' }
+    }),
+  setClientSites: (id, sites) =>
+    delay(() => {
+      const c = db.clients.find((x) => x.id === id) ?? fail('客户端证书不存在')
+      c.sites = sites
+      log('info', 'cert', `admin 修改客户端证书“${c.name}”可访问的站点`)
+      return c
+    }),
+  revokeClient: (id) =>
+    delay(() => {
+      const c = db.clients.find((x) => x.id === id) ?? fail('客户端证书不存在')
+      c.state = 'revoked'
+      c.revoked_at = iso(now())
+      log('info', 'cert', `admin 吊销客户端证书“${c.name}”`)
+      return c
+    }),
+  deleteClient: (id) =>
+    delay(() => {
+      const c = db.clients.find((x) => x.id === id) ?? fail('客户端证书不存在')
+      if (c.state === 'ok') fail('有效的客户端证书要先吊销才能删除')
+      db.clients = db.clients.filter((x) => x !== c)
+      log('info', 'cert', `admin 删除客户端证书“${c.name}”`)
+    }),
 
   listProviders: () => delay(() => providers),
   listCredentials: () => delay(() => (recompute(), db.creds.map(credView))),

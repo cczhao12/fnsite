@@ -73,7 +73,7 @@ async function toggle(s: Site, v: boolean) {
               <td class="site">
                 <span class="dn">{{ siteAddr(s) }}</span>
                 <a class="open" :href="siteUrl(s)" target="_blank" rel="noopener" :title="T.sites.open" @click.stop><Icon name="open" /></a>
-                <span class="sub">{{ [s.name, redirectNote(s)].filter(Boolean).join(' · ') || '\u00a0' }}</span>
+                <span class="sub">{{ [s.name, redirectNote(s), s.proto === 'https' && s.mtls ? 'mTLS' : ''].filter(Boolean).join(' · ') || '\u00a0' }}</span>
               </td>
               <td class="to">
                 <div class="tw">

@@ -1,6 +1,6 @@
 import { ElMessage } from 'element-plus'
 import { computed, reactive, ref, watch } from 'vue'
-import { api, type Certificate, type Credential, type LogEntry, type Provider, type ServiceStatus, type Settings, type Site } from './api'
+import { api, type Certificate, type ClientCert, type Credential, type LogEntry, type Provider, type ServiceStatus, type Settings, type Site } from './api'
 
 export type Page = 'home' | 'sites' | 'certs' | 'settings' | 'logs' | 'about'
 const pages: Page[] = ['home', 'sites', 'certs', 'settings', 'logs', 'about']
@@ -11,6 +11,7 @@ export const data = reactive({
   status: null as ServiceStatus | null,
   sites: [] as Site[],
   certs: [] as Certificate[],
+  clients: [] as ClientCert[],
   creds: [] as Credential[],
   providers: [] as Provider[],
   settings: null as Settings | null,
@@ -19,16 +20,17 @@ export const data = reactive({
 
 export async function loadAll() {
   try {
-    const [status, sites, certs, creds, providers, settings, logs] = await Promise.all([
+    const [status, sites, certs, clients, creds, providers, settings, logs] = await Promise.all([
       api.status(),
       api.listSites(),
       api.listCerts(),
+      api.listClients(),
       api.listCredentials(),
       api.listProviders(),
       api.getSettings(),
       api.logs(),
     ])
-    Object.assign(data, { status, sites, certs, creds, providers, settings, logs, loaded: true, error: '' })
+    Object.assign(data, { status, sites, certs, clients, creds, providers, settings, logs, loaded: true, error: '' })
   } catch (e) {
     data.error = errText(e)
   }
@@ -36,9 +38,23 @@ export async function loadAll() {
 
 /** 修改后刷新：站点状态依赖证书，证书的“站点数”依赖站点，所以一起刷新。 */
 export async function refresh() {
-  const [status, sites, certs, creds, logs] = await Promise.all([api.status(), api.listSites(), api.listCerts(), api.listCredentials(), api.logs()])
-  Object.assign(data, { status, sites, certs, creds, logs })
+  const [status, sites, certs, clients, creds, logs] = await Promise.all([
+    api.status(),
+    api.listSites(),
+    api.listCerts(),
+    api.listClients(),
+    api.listCredentials(),
+    api.logs(),
+  ])
+  Object.assign(data, { status, sites, certs, clients, creds, logs })
 }
+
+/** 需要提醒的客户端证书：有站点开着 mTLS 时，30 天内到期或已过期（没吊销）的。 */
+export const clientAlerts = computed(() => {
+  if (!data.sites.some((s) => s.enabled && s.proto === 'https' && s.mtls)) return []
+  const now = Date.now()
+  return data.clients.filter((c) => c.state === 'expired' || (c.state === 'ok' && !c.forever && Date.parse(c.not_after) - now <= 30 * 86400000))
+})
 
 let timer: ReturnType<typeof setInterval> | undefined
 watch(
@@ -77,7 +93,7 @@ watch(page, (p) => history.replaceState(null, '', `#/${p}`))
 window.addEventListener('hashchange', () => (page.value = pageFromHash()))
 
 /** 证书页的标签（概览里的按钮会直接跳到某个标签）。 */
-export const certTab = ref<'certs' | 'creds'>('certs')
+export const certTab = ref<'certs' | 'clients' | 'creds'>('certs')
 
 export function go(p: Page) {
   page.value = p
