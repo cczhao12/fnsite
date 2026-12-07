@@ -2,8 +2,9 @@ import { ElMessage } from 'element-plus'
 import { computed, reactive, ref, watch } from 'vue'
 import { api, type Certificate, type ClientCert, type Credential, type LogEntry, type Provider, type ServiceStatus, type Settings, type Site } from './api'
 
-export type Page = 'home' | 'sites' | 'certs' | 'settings' | 'logs' | 'about'
-const pages: Page[] = ['home', 'sites', 'certs', 'settings', 'logs', 'about']
+// more 只在手机布局里有（标签叫“设置”）：设置项、关于平铺在一页上，日志从这里进
+export type Page = 'home' | 'sites' | 'certs' | 'settings' | 'logs' | 'about' | 'more'
+const pages: Page[] = ['home', 'sites', 'certs', 'settings', 'logs', 'about', 'more']
 
 export const data = reactive({
   loaded: false,
@@ -89,8 +90,30 @@ function pageFromHash(): Page {
   return pages.includes(p) ? p : 'home'
 }
 export const page = ref<Page>(pageFromHash())
-watch(page, (p) => history.replaceState(null, '', `#/${p}`))
-window.addEventListener('hashchange', () => (page.value = pageFromHash()))
+// 保留 history.state：里面记着打开的弹出面板（lib/mobile.ts）
+watch(page, (p) => history.replaceState(history.state, '', `#/${p}`))
+let deep = false
+window.addEventListener('hashchange', () => {
+  deep = false
+  page.value = pageFromHash()
+})
+
+/** 进入下一级页面（手机上从设置页进日志）：压一条历史记录，返回键回到上一页。 */
+export function goDeeper(p: Page) {
+  history.pushState(null, '', `#/${p}`)
+  deep = true
+  page.value = p
+}
+
+/** 切换底部标签：在下一级页面里时先退掉那条历史记录，再切过去。 */
+export function goTab(p: Page) {
+  if (!deep) {
+    page.value = p
+    return
+  }
+  window.addEventListener('hashchange', () => (page.value = p), { once: true })
+  history.back()
+}
 
 /** 证书页的标签（概览里的按钮会直接跳到某个标签）。 */
 export const certTab = ref<'certs' | 'clients' | 'creds'>('certs')

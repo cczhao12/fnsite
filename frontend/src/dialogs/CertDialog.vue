@@ -5,6 +5,8 @@ import CredForm from '../components/CredForm.vue'
 import FormRow from '../components/FormRow.vue'
 import Modal from '../components/Modal.vue'
 import NamesInput from '../components/NamesInput.vue'
+import PickSelect from '../components/PickSelect.vue'
+import { mobile } from '../lib/mobile'
 import { T } from '../i18n'
 import { isIP } from '../lib/validate'
 import { data, dialogs, errText, providerById, refresh } from '../store'
@@ -195,12 +197,13 @@ function next() {
         </FormRow>
         <FormRow :label="D.cred" required :error="tried && !f.newCred ? errors.cred : ''">
           <div class="row2">
-            <el-select v-model="f.credId" class="grow" :disabled="f.newCred || !data.creds.length" :placeholder="D.credNone">
+            <PickSelect v-if="mobile" v-model="f.credId" class="grow" :options="credOptions.map((o) => ({ value: o.value, label: o.label, sub: o.provider }))" :title="D.cred" :disabled="f.newCred || !data.creds.length" :placeholder="D.credNone" />
+            <el-select v-else v-model="f.credId" class="grow" :disabled="f.newCred || !data.creds.length" :placeholder="D.credNone">
               <el-option v-for="o in credOptions" :key="o.value" :value="o.value" :label="o.label">
                 <span>{{ o.label }}</span><span class="optsub">{{ o.provider }}</span>
               </el-option>
             </el-select>
-            <button class="btn" :class="{ on: f.newCred }" style="height: 36px" @click="f.newCred = !f.newCred">{{ D.credNew }}</button>
+            <button class="btn newcred-btn" :class="{ on: f.newCred }" @click="f.newCred = !f.newCred">{{ D.credNew }}</button>
           </div>
         </FormRow>
         <div v-if="f.newCred" class="box newcred"><CredForm ref="credForm" /></div>
@@ -255,7 +258,7 @@ function next() {
     </template>
 
     <template #footer>
-      <button v-if="step !== 3" class="btn" @click="close">{{ T.common.cancel }}</button>
+      <button v-if="step !== 3" class="btn cancel" @click="close">{{ T.common.cancel }}</button>
       <button v-if="step === 2 && !dialogs.cert.source" class="btn" @click="step = 1">{{ T.common.prev }}</button>
       <button class="btn pri" :disabled="busy" @click="next">{{ nextLabel }}</button>
     </template>
@@ -263,6 +266,12 @@ function next() {
 </template>
 
 <style scoped>
+.newcred-btn {
+  height: 36px;
+}
+html.m .newcred-btn {
+  height: 48px;
+}
 .optsub {
   margin-left: 8px;
   font-size: 12px;
@@ -468,5 +477,51 @@ function next() {
   gap: 12px;
   font-size: 13px;
   color: var(--text-2);
+}
+
+/* —— 手机 —— */
+html.m .steps {
+  margin: 0 0 20px;
+  gap: 8px;
+}
+html.m .steps div {
+  gap: 6px;
+}
+html.m .opts > div {
+  border: 0;
+  border-radius: 12px;
+  background: var(--fill);
+  padding: 16px;
+}
+html.m .opts > div.on {
+  background: var(--primary-bg);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+html.m .opts b {
+  font-size: 16px;
+}
+html.m .opts span {
+  font-size: 13px;
+}
+html.m .tpl .inp {
+  flex: 1;
+  width: auto;
+  height: 40px;
+}
+html.m .tpl .btn {
+  height: 40px;
+}
+/* 手机：新建凭据的字段直接排在面板里，不再套一层底色框（面板本身就是一张卡片） */
+html.m .newcred {
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+html.m .tasks li {
+  font-size: 15px;
+}
+html.m .selfroot {
+  flex-wrap: wrap;
 }
 </style>

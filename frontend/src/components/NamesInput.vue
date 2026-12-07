@@ -100,4 +100,31 @@ input::placeholder {
   color: var(--text-3);
   font-family: var(--font);
 }
+
+/* 手机：和其他输入框一样是无边框的填充色块 */
+html.m .chips {
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--fill);
+  padding: 8px 12px;
+}
+html.m .chips:focus-within {
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+html.m .chips.bad {
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+html.m .chips input {
+  font-size: 16px;
+}
+html.m .c {
+  background: var(--sheet); /* 输入框是 --fill，每一项用面板底色，亮暗都看得出 */
+  font-size: 14px;
+  padding: 4px 10px;
+}
+html.m .c i {
+  padding: 4px;
+  margin-left: 2px;
+}
 </style>

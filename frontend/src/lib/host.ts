@@ -56,8 +56,17 @@ export async function followHostTheme(apply: (dark: boolean) => void): Promise<b
     if (h.isStandaloneWeb) return false
     const sync = async () => apply((await h.getPlatformConfig()).theme === 'dark')
     await sync()
-    // 事件参数的格式文档没写，收到后重新读一次配置
-    await h.$on('os/theme', () => void sync().catch(() => {}))
+    const resync = () => void sync().catch(() => {})
+    if (h.isWeb) {
+      // 网页端的 fnOS 窗口有主题变化的通知，订阅失败不影响已读到的主题。
+      // 事件参数的格式文档没写，收到后重新读一次配置
+      await h.$on('os/theme', resync).catch(() => {})
+    } else {
+      // 手机 App 没有主题变化的通知（SDK 的 $on 只支持网页端），但每次读配置都是现问 App 的。
+      // 页面的深浅色（prefers-color-scheme）变了、或者回到页面时，重读一次
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', resync)
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && resync())
+    }
     return true
   } catch {
     app = undefined

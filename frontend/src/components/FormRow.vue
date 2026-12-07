@@ -1,20 +1,24 @@
 <script setup lang="ts">
 // 行式表单：标签在左，输入在右；说明收进 ⓘ，错误显示在输入下方。
+// 手机布局里标签在上（加粗），说明直接显示在输入下方（触屏没有悬停）；extra 放在标签右边（例如“获取证书”）。
+import { mobile } from '../lib/mobile'
 import Tip from './Tip.vue'
 
 defineProps<{ label?: string; required?: boolean; tip?: string; error?: string; top?: boolean }>()
 </script>
 
 <template>
-  <div class="fr" :class="{ top }">
+  <div class="fr" :class="{ top, nolabel: !label && !$slots.extra }">
     <div class="fl">
       <span v-if="label" class="lt" :title="label">{{ label }}</span>
       <i v-if="required" class="req">*</i>
-      <Tip v-if="tip" :text="tip" />
+      <Tip v-if="tip && !mobile" :text="tip" />
+      <span v-if="$slots.extra" class="ex"><slot name="extra" /></span>
     </div>
     <div class="fc">
       <slot />
       <div v-if="error" class="err" :title="error">{{ error }}</div>
+      <div v-if="tip && mobile" class="mhelp">{{ tip }}</div>
     </div>
   </div>
 </template>
@@ -54,6 +58,9 @@ defineProps<{ label?: string; required?: boolean; tip?: string; error?: string; 
   font-style: normal;
   margin-left: 2px;
 }
+.ex {
+  margin-left: auto;
+}
 .fc {
   flex: 1;
   min-width: 0;
@@ -71,5 +78,39 @@ defineProps<{ label?: string; required?: boolean; tip?: string; error?: string; 
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* —— 手机 —— */
+html.m .fr {
+  display: block;
+  margin-bottom: 20px;
+}
+html.m .fl {
+  width: auto;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-0);
+  margin-bottom: 10px;
+  padding-top: 0;
+}
+html.m .fr.nolabel .fl {
+  display: none;
+}
+html.m .ex {
+  font-weight: 400;
+  font-size: 14px;
+}
+html.m .fc > .err {
+  position: static;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+}
+.mhelp {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-3);
 }
 </style>

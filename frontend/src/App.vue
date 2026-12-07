@@ -10,11 +10,13 @@ import About from './pages/About.vue'
 import Certs from './pages/Certs.vue'
 import Home from './pages/Home.vue'
 import Logs from './pages/Logs.vue'
+import More from './pages/More.vue'
 import Settings from './pages/Settings.vue'
 import Sites from './pages/Sites.vue'
 import { api } from './api'
 import { checkUpdate, setArch, update } from './lib/update'
-import { clientAlerts, data, loadAll, page, type Page } from './store'
+import { mobile } from './lib/mobile'
+import { clientAlerts, data, goTab, loadAll, page, type Page } from './store'
 
 onMounted(() => {
   loadAll()
@@ -38,11 +40,43 @@ const navs: { page: Page; icon: IconName; gapBefore?: boolean }[] = [
   { page: 'about', icon: 'info' },
 ]
 
-const views = { home: Home, sites: Sites, certs: Certs, settings: Settings, logs: Logs, about: About }
+const views = { home: Home, sites: Sites, certs: Certs, settings: Settings, logs: Logs, about: About, more: More }
+
+// 手机布局：底部四个标签，最后一个是“设置”（页面 more）：设置项和关于平铺在一页上，日志从这里进
+const mtabs: { page: Page; icon: IconName; label: string }[] = [
+  { page: 'home', icon: 'home', label: T.nav.home },
+  { page: 'sites', icon: 'site', label: T.nav.sites },
+  { page: 'certs', icon: 'cert', label: T.nav.certs },
+  { page: 'more', icon: 'settings', label: T.nav.more },
+]
+const mpage = computed<Page>(() => (page.value === 'settings' || page.value === 'about' ? 'more' : page.value))
+// 桌面布局没有 more 页，窗口变宽时换成设置
+const dpage = computed<Page>(() => (page.value === 'more' ? 'settings' : page.value))
+const mtabOf = (p: Page): Page => (p === 'logs' ? 'more' : p)
 </script>
 
 <template>
-  <div class="app">
+  <div v-if="mobile" class="mapp">
+    <main class="mmain">
+      <div v-if="data.error" class="state">
+        <div class="banner err"><span class="bi">!</span><span>{{ T.common.loadFailed }}：{{ data.error }}</span><button class="btn sm" @click="loadAll">{{ T.common.retry }}</button></div>
+      </div>
+      <div v-else-if="!data.loaded" class="state muted">{{ T.common.loading }}</div>
+      <component :is="views[mpage]" v-else />
+    </main>
+    <nav class="mtab">
+      <div v-for="t in mtabs" :key="t.page" :class="{ on: mtabOf(mpage) === t.page }" @click="goTab(t.page)">
+        <Icon :name="t.icon" />
+        <span>{{ t.label }}</span>
+        <em v-if="t.page === 'certs' && certIssues" class="badge">{{ certIssues }}</em>
+        <em v-if="t.page === 'more' && update.check.s === 'new'" class="badge dot" />
+      </div>
+    </nav>
+    <SiteDialog />
+    <CertDialog />
+    <UpdateDialog />
+  </div>
+  <div v-else class="app">
     <aside class="side">
       <template v-for="n in navs" :key="n.page">
         <div v-if="n.gapBefore" class="gap" />
@@ -66,7 +100,7 @@ const views = { home: Home, sites: Sites, certs: Certs, settings: Settings, logs
         <div class="banner err"><span class="bi">!</span><span>{{ T.common.loadFailed }}：{{ data.error }}</span><button class="btn sm" @click="loadAll">{{ T.common.retry }}</button></div>
       </div>
       <div v-else-if="!data.loaded" class="state muted">{{ T.common.loading }}</div>
-      <component :is="views[page]" v-else />
+      <component :is="views[dpage]" v-else />
     </main>
 
     <SiteDialog />
@@ -166,6 +200,81 @@ const views = { home: Home, sites: Sites, certs: Certs, settings: Settings, logs
 }
 .state {
   padding: 28px;
+}
+
+/* —— 手机布局 —— */
+.mapp {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--app);
+}
+.mmain {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  /* 上面不留内边距，否则吸顶的标签上方会露出滚动的内容；页面顶部的间距由页面自己留 */
+  padding: 0 12px 20px;
+  scrollbar-width: none;
+  padding-left: calc(12px + env(safe-area-inset-left));
+  padding-right: calc(12px + env(safe-area-inset-right));
+}
+.mmain .state {
+  padding: 16px 4px;
+}
+.mtab {
+  flex: none;
+  display: flex;
+  background: var(--panel);
+  border-top: 1px solid var(--divider);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.mtab > div {
+  flex: 1;
+  height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text-2);
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+}
+.mtab > div.on {
+  color: var(--primary);
+  font-weight: 600;
+}
+.mtab .icon {
+  width: 22px;
+  height: 22px;
+}
+.mtab .badge {
+  position: absolute;
+  top: 5px;
+  left: calc(50% + 6px);
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 16px;
+  text-align: center;
+}
+.mtab .badge.dot {
+  min-width: 0;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  left: calc(50% + 8px);
+  top: 8px;
 }
 .muted {
   color: var(--text-3);

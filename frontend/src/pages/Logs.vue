@@ -3,8 +3,10 @@ import { ElMessageBox } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
 import { api, type LogEntry } from '../api'
 import Empty from '../components/Empty.vue'
+import LogItem from '../components/LogItem.vue'
 import { T } from '../i18n'
-import { fmtTime } from '../lib/view'
+import { mobile } from '../lib/mobile'
+import { fmtDay, fmtHM, fmtTime } from '../lib/view'
 import { data, refresh, run } from '../store'
 
 type Tab = 'all' | 'error' | 'cert' | 'config' | 'export'
@@ -22,6 +24,17 @@ onMounted(() => refresh().catch(() => {}))
 const rows = computed(() =>
   data.logs.filter((l: LogEntry) => (tab.value === 'all' ? true : tab.value === 'error' ? l.level === 'error' : l.category === tab.value)),
 )
+
+// 手机按天分组：日志已按时间倒序
+const days = computed(() => {
+  const out: { day: string; items: LogEntry[] }[] = []
+  for (const l of rows.value) {
+    const day = fmtDay(l.time)
+    if (out.at(-1)?.day !== day) out.push({ day, items: [] })
+    out.at(-1)!.items.push(l)
+  }
+  return out
+})
 
 async function clearLogs() {
   try {
@@ -46,7 +59,25 @@ function levelClass(l: LogEntry) {
 </script>
 
 <template>
-  <section class="page">
+  <section v-if="mobile" class="page">
+    <div class="mtabs">
+      <span v-for="t in tabs" :key="t.id" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.label }}</span>
+    </div>
+    <div class="mbar">
+      <span>{{ T.logs.recent(data.logs.length) }}</span>
+      <button class="btn sm soft" :disabled="!data.logs.length" @click="clearLogs">{{ T.logs.clear }}</button>
+    </div>
+    <template v-if="rows.length">
+      <template v-for="g in days" :key="g.day">
+        <div class="mgt">{{ g.day }}</div>
+        <div class="mc mlist">
+          <LogItem v-for="(l, i) in g.items" :key="i" :entry="l" :time="fmtHM(l.time)" />
+        </div>
+      </template>
+    </template>
+    <Empty v-else icon="log" :title="T.logs.empty" />
+  </section>
+  <section v-else class="page">
     <div class="bar">
       <div class="pills">
         <span v-for="t in tabs" :key="t.id" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.label }}</span>
@@ -99,5 +130,18 @@ function levelClass(l: LogEntry) {
 .msg {
   color: var(--text-1);
   word-break: break-all;
+}
+
+/* —— 手机 —— */
+.mbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 4px 10px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+html.m .mc.mlist {
+  padding: 0 16px;
 }
 </style>

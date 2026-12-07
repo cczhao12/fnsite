@@ -58,7 +58,8 @@ export function siteUrl(s: Site): string {
   return siteAddr(s) + '/'
 }
 
-export function certStatus(c: Certificate): StatusView {
+/** full：失败原因给全文（手机卡片里有地方放），默认截短。 */
+export function certStatus(c: Certificate, full = false): StatusView {
   const st = T.certState[c.state]
   switch (c.state) {
     case 'ok':
@@ -66,7 +67,7 @@ export function certStatus(c: Certificate): StatusView {
     case 'pending':
       return { dot: 'pending', text: st, sub: c.progress ? T.certs.progress(c.progress.step) : undefined }
     case 'failed':
-      return { dot: 'error', text: st, sub: c.error ? shortErr(c.error) + (c.next_retry_at ? ' · ' + T.certs.retryAt(relFuture(c.next_retry_at)) : '') : undefined }
+      return { dot: 'error', text: st, sub: c.error ? (full ? c.error : shortErr(c.error)) + (c.next_retry_at ? ' · ' + T.certs.retryAt(relFuture(c.next_retry_at)) : '') : undefined }
     case 'expiring':
       return { dot: 'warn', text: st }
     case 'expired':
@@ -123,13 +124,23 @@ export function fmtShort(iso: string): string {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
-export function uptime(iso: string): string {
-  const ms = Date.now() - Date.parse(iso)
-  const m = Math.floor(ms / 60000)
-  if (m < 60) return T.time.minutes(Math.max(m, 1))
-  const h = Math.floor(m / 60)
-  if (h < 24) return T.time.hours(h)
-  return T.time.dayHour(Math.floor(h / 24), h % 24)
+/** 时刻 HH:mm。 */
+export function fmtHM(iso: string): string {
+  const d = new Date(iso)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+/** 日志按天分组的标题：今天、昨天、MM-DD，不是今年的带年份。 */
+export function fmtDay(iso: string): string {
+  const d = new Date(iso)
+  const p = (n: number) => String(n).padStart(2, '0')
+  const today = new Date()
+  const y = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+  if (d.toDateString() === today.toDateString()) return T.time.today
+  if (d.toDateString() === y.toDateString()) return T.time.yesterday
+  const md = `${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  return d.getFullYear() === today.getFullYear() ? md : `${d.getFullYear()}-${md}`
 }
 
 function relFuture(iso: string): string {

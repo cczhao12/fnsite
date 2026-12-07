@@ -3,7 +3,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { api, type Proto, type SiteInput } from '../api'
 import { ApiError } from '../api/http'
+import ActionSheet, { type Act } from '../components/ActionSheet.vue'
 import FormRow from '../components/FormRow.vue'
+import PickSelect from '../components/PickSelect.vue'
 import Modal from '../components/Modal.vue'
 import Tip from '../components/Tip.vue'
 import Toggle from '../components/Toggle.vue'
@@ -11,6 +13,7 @@ import { T } from '../i18n'
 import { covering } from '../lib/cert'
 import { certChoices } from '../lib/certopts'
 import { pickDir } from '../lib/host'
+import { mobile } from '../lib/mobile'
 import { dirError, hostError, isIP, portError, portErrors, upstreamHostError } from '../lib/validate'
 import { data, dialogs, errText, openCert, refresh, run } from '../store'
 
@@ -128,6 +131,9 @@ async function chooseDir() {
 const busyOnPort = computed(() => (busy.value && busy.value.port === Number(f.port) ? busy.value.msg : ''))
 const busyOnOptions = computed(() => (busy.value && busy.value.port !== Number(f.port) ? busy.value.msg : ''))
 
+// 手机上后端地址和端口分两行，错误标在各自那一行
+const upHostErr = computed(() => (f.kind === 'proxy' ? upstreamHostError(f.upHost.trim()) : ''))
+
 const hasError = computed(() => Object.values(errors.value).some(Boolean))
 
 function input(): SiteInput {
@@ -187,10 +193,88 @@ async function remove() {
     close()
   }
 }
+// 手机：“获取证书”是一个操作面板，不是下拉菜单
+const getOpen = ref(false)
+const getActs = computed<Act[]>(() => [
+  ...(hostIsIP.value ? [] : [{ label: D.applyCert, icon: 'cert' as const, act: () => openCert([host.value], 'acme') }]),
+  { label: D.selfCert, icon: 'license', act: () => openCert([host.value], 'self') },
+])
 </script>
 
 <template>
   <Modal fixed :open="dialogs.site.open" :title="isEdit ? D.titleEdit : D.titleNew" @close="close">
+    <template v-if="mobile">
+      <FormRow :label="D.name">
+        <input v-model="f.name" class="inp" :placeholder="D.namePh" />
+      </FormRow>
+
+      <h4 class="sec">{{ D.source }}</h4>
+      <FormRow :label="D.proto">
+        <div class="seg">
+          <span :class="{ on: f.proto === 'http' }" @click="setProto('http')">HTTP</span>
+          <span :class="{ on: f.proto === 'https' }" @click="setProto('https')">HTTPS</span>
+        </div>
+      </FormRow>
+      <FormRow :label="D.host" required :tip="D.hostTip" :error="tried ? errors.host : ''">
+        <input v-model="f.host" class="inp mono" :class="{ bad: tried && errors.host }" :placeholder="D.hostPh" spellcheck="false" autocapitalize="off" autocorrect="off" />
+      </FormRow>
+      <FormRow :label="D.port" required :error="(tried ? errors.port : '') || busyOnPort">
+        <input v-model="f.port" class="inp mono" :class="{ bad: (tried && errors.port) || busyOnPort }" inputmode="numeric" />
+      </FormRow>
+      <template v-if="isHttps">
+        <FormRow :label="D.cert" :tip="D.certTip">
+          <template #extra>
+            <a href="#" class="getlk" :class="{ dis: !hostOk }" @click.prevent="hostOk && (getOpen = true)">{{ D.getCert }}</a>
+          </template>
+          <PickSelect v-model="certSel" :options="certOptions" :title="D.cert" :disabled="!hostOk" />
+        </FormRow>
+        <ActionSheet :open="getOpen" :title="D.getCert" :sub="host" :rows="getActs" @close="getOpen = false" />
+        <div class="swr"><span>{{ D.redirect }}</span><Toggle v-model="f.redirect" :label="D.redirect" /></div>
+        <div class="mhelp">{{ D.redirectTip }}</div>
+        <div class="swr"><span>HSTS</span><Toggle v-model="f.hsts" label="HSTS" /></div>
+        <div class="mhelp">{{ D.hstsTip }}</div>
+        <div class="swr"><span>{{ D.clientAuth }}</span><Toggle v-model="f.mtls" :label="D.clientAuth" /></div>
+        <div class="mhelp">{{ D.clientAuthTip }}</div>
+        <div v-if="busyOnOptions" class="err">{{ busyOnOptions }}</div>
+      </template>
+
+      <h4 class="sec">{{ D.target }}</h4>
+      <FormRow :label="D.kind">
+        <div class="seg">
+          <span :class="{ on: f.kind === 'proxy' }" @click="f.kind = 'proxy'">{{ T.sites.proxy }}</span>
+          <span :class="{ on: f.kind === 'dir' }" @click="f.kind = 'dir'">{{ T.sites.dir }}</span>
+        </div>
+      </FormRow>
+      <template v-if="f.kind === 'proxy'">
+        <FormRow :label="D.upProto" :tip="D.upstreamTip">
+          <div class="seg">
+            <span :class="{ on: f.upProto === 'http' }" @click="f.upProto = 'http'">HTTP</span>
+            <span :class="{ on: f.upProto === 'https' }" @click="f.upProto = 'https'">HTTPS</span>
+          </div>
+        </FormRow>
+        <FormRow :label="D.upHost" required :error="tried ? upHostErr : ''">
+          <input v-model="f.upHost" class="inp mono" :class="{ bad: tried && upHostErr }" :placeholder="D.upstreamHostPh" spellcheck="false" autocapitalize="off" autocorrect="off" />
+        </FormRow>
+        <FormRow :label="D.upPort" required :error="tried && !upHostErr ? errors.target : ''">
+          <input v-model="f.upPort" class="inp mono" :class="{ bad: tried && !upHostErr && errors.target }" inputmode="numeric" />
+        </FormRow>
+      </template>
+      <template v-else>
+        <FormRow :label="D.dir" required :tip="D.dirTip" :error="tried ? errors.target : ''">
+          <div class="up">
+            <input :value="f.dir" class="inp mono grow pick" :class="{ bad: tried && errors.target }" :placeholder="D.dirPh" readonly @click="chooseDir" />
+            <button class="btn soft pickbtn" :disabled="picking" @click="chooseDir">{{ D.dirPick }}</button>
+          </div>
+        </FormRow>
+        <div class="swr"><span>{{ D.browse }}</span><Toggle v-model="f.browse" :label="D.browse" /></div>
+        <div class="swr"><span>{{ D.readme }}</span><Toggle v-model="f.readme" :label="D.readme" :disabled="!f.browse" /></div>
+        <div class="mhelp">{{ D.readmeTip }}</div>
+      </template>
+
+      <h4 class="sec" />
+      <div class="swr"><span>{{ D.enabled }}</span><Toggle v-model="f.enabled" :label="D.enabled" /></div>
+    </template>
+    <template v-else>
     <FormRow :label="D.name">
       <input v-model="f.name" class="inp" :placeholder="D.namePh" />
     </FormRow>
@@ -271,10 +355,12 @@ async function remove() {
       </FormRow>
     </template>
 
+    </template>
+
     <template #footer>
-      <button v-if="isEdit" class="btn ghost-dng" style="margin-right: auto" @click="remove">{{ D.remove }}</button>
-      <el-checkbox v-model="f.enabled" :label="D.enabled" class="en" />
-      <button class="btn" @click="close">{{ T.common.cancel }}</button>
+      <button v-if="isEdit && !mobile" class="btn ghost-dng" style="margin-right: auto" @click="remove">{{ D.remove }}</button>
+      <el-checkbox v-if="!mobile" v-model="f.enabled" :label="D.enabled" class="en" />
+      <button class="btn cancel" @click="close">{{ T.common.cancel }}</button>
       <button class="btn pri" :disabled="saving" @click="save">{{ T.common.save }}</button>
     </template>
   </Modal>
@@ -394,5 +480,59 @@ async function remove() {
 }
 .en {
   margin-right: 8px;
+}
+
+/* —— 手机 —— */
+html.m .sec {
+  margin: 8px 0 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--divider);
+  font-size: 17px;
+}
+html.m .sec::after {
+  display: none;
+}
+html.m .sec:empty {
+  margin: 8px 0 4px;
+}
+html.m .seg {
+  display: flex;
+  border: 0;
+  border-radius: 12px;
+  padding: 4px;
+  background: var(--fill);
+}
+html.m .seg span {
+  flex: 1;
+  text-align: center;
+  height: 40px;
+  line-height: 40px;
+  border-radius: 9px;
+  font-size: 15px;
+}
+.swr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-0);
+}
+.mhelp {
+  margin: -4px 0 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+.getlk.dis {
+  color: var(--text-3);
+  pointer-events: none;
+}
+.pickbtn {
+  height: 48px;
+  border-radius: 12px;
+  padding: 0 18px;
+  flex: none;
 }
 </style>

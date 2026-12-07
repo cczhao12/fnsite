@@ -62,7 +62,6 @@ interface DB {
   clients: ClientCert[]
   sites: Site[]
   logs: LogEntry[]
-  startedAt: string
 }
 
 function site(p: Partial<Site> & Pick<Site, 'id' | 'host'>): Site {
@@ -87,7 +86,6 @@ function seed(): DB {
   const t = now()
   badCreds.add('cr2')
   return {
-    startedAt: iso(t - 3 * DAY - 4 * 3600000),
     settings: { default_http_port: 80, default_https_port: 443, resolvers: ['223.5.5.5', '119.29.29.29', '1.1.1.1', '8.8.8.8'], acme_email: '' },
     creds: [
       { id: 'cr1', name: '个人', provider: 'alidns', values: { access_key_id: 'LTAI5tQ7mXk2b8Hc9f2c', access_key_secret: 'mockSecretXk2b8Hc9f2cQ7mLTAI5t' }, last_test: { ok: true, message: '', at: iso(t - 3600000) }, used_by: [] },
@@ -95,12 +93,12 @@ function seed(): DB {
       { id: 'cr3', name: '腾讯云', provider: 'tencentcloud', values: { secret_id: 'AKIDz8krbsJ5yKBZQpn74WFkmLPx3a71e', secret_key: 'mockTencentSecretKey71e' }, last_test: { ok: true, message: '', at: iso(t - 5 * 3600000) }, used_by: [] },
     ],
     certs: [
-      { id: 'c1', source: 'acme', names: ['*.example.com', 'example.com'], state: 'ok', not_after: iso(t + 90 * DAY), credential_id: 'cr1', ca: 'letsencrypt', sites: [] },
-      { id: 'c2', source: 'acme', names: ['git.example.com'], state: 'ok', not_after: iso(t + 92 * DAY), credential_id: 'cr1', ca: 'letsencrypt', sites: [] },
+      { id: 'c1', source: 'acme', names: ['*.example.com', 'example.com'], state: 'ok', not_before: iso(t), not_after: iso(t + 90 * DAY), credential_id: 'cr1', ca: 'letsencrypt', sites: [] },
+      { id: 'c2', source: 'acme', names: ['git.example.com'], state: 'ok', not_before: iso(t + 2 * DAY), not_after: iso(t + 92 * DAY), credential_id: 'cr1', ca: 'letsencrypt', sites: [] },
       { id: 'c3', source: 'acme', names: ['*.example.net', 'example.net'], state: 'failed', credential_id: 'cr2', ca: 'letsencrypt', error: '添加 DNS 记录被拒绝：403 Forbidden（Authentication error）', next_retry_at: iso(t + 10 * 60000), sites: [] },
       { id: 'c4', source: 'acme', names: ['home.lab.example.org'], state: 'pending', credential_id: 'cr3', ca: 'letsencrypt', progress: { step: 3, since: iso(t - 40000) }, sites: [] },
-      { id: 'c5', source: 'upload', names: ['shop.example.com'], state: 'ok', not_after: iso(t + 21 * DAY), issuer: 'GlobalSign', sites: [] },
-      { id: 'c6', source: 'self', names: ['nas.lan', '*.nas.lan', '192.168.1.10'], state: 'ok', not_after: iso(t + 7 * DAY), sites: [] },
+      { id: 'c5', source: 'upload', names: ['shop.example.com'], state: 'ok', not_before: iso(t + 21 * DAY - 365 * DAY), not_after: iso(t + 21 * DAY), issuer: 'GlobalSign', sites: [] },
+      { id: 'c6', source: 'self', names: ['nas.lan', '*.nas.lan', '192.168.1.10'], state: 'ok', not_before: iso(t + 7 * DAY - 30 * DAY), not_after: iso(t + 7 * DAY), sites: [] },
     ],
     clients: [
       { id: 'k1', name: '我的 iPhone', state: 'ok', issued_at: iso(t - 2 * DAY), not_after: iso(t + 363 * DAY), forever: false, sites: [] },
@@ -134,7 +132,6 @@ function seed(): DB {
 
 function emptyDB(): DB {
   return {
-    startedAt: iso(now() - 120000),
     settings: { default_http_port: 80, default_https_port: 443, resolvers: ['223.5.5.5', '119.29.29.29', '1.1.1.1', '8.8.8.8'], acme_email: '' },
     creds: [],
     certs: [],
@@ -234,6 +231,7 @@ function simulateIssue(c: Certificate) {
           if (!db.certs.includes(c)) return
           c.state = 'ok'
           c.progress = undefined
+          c.not_before = iso(now())
           c.not_after = iso(now() + 90 * DAY)
           log('info', 'cert', `${c.names[0]} 已签发，到期时间 ${c.not_after.slice(0, 10)}`)
           recompute()
@@ -261,7 +259,7 @@ function fail(msg: string): never {
 }
 
 export const mockApi: Api = {
-  status: () => delay((): ServiceStatus => ({ running: true, ports: ports(), started_at: db.startedAt })),
+  status: () => delay((): ServiceStatus => ({ running: true, ports: ports() })),
   // 版本号不 mock：本地开发没有后端时显示 dev
   version: () => httpApi.version().catch(() => ({ version: 'dev', built: new Date().toISOString() })),
 

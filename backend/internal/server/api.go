@@ -80,7 +80,7 @@ func (s *Server) getVersion(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) getStatus(w http.ResponseWriter, r *http.Request) error {
-	out := map[string]any{"running": true, "ports": ports(s.current()), "started_at": s.started}
+	out := map[string]any{"running": true, "ports": ports(s.current())}
 	applied, err, port := s.loadStatus()
 	out["running"] = applied
 	if err != nil {

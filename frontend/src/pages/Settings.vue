@@ -3,10 +3,11 @@ import { ElMessage } from 'element-plus'
 import { computed, reactive, ref, watch } from 'vue'
 import { api } from '../api'
 import { T } from '../i18n'
-import { isIP } from '../lib/validate'
+import { emailErr, portErr, resolverErr, resolversErr } from '../lib/settings'
 import { data, run } from '../store'
 
 const S = T.settings
+// 桌面：DNS 检查服务器是一个单行输入框，逗号或空格分隔（手机设置页里是一行一项的列表）
 const defaults = { http: '80', https: '443', resolvers: '223.5.5.5, 119.29.29.29, 1.1.1.1, 8.8.8.8', email: '' }
 const f = reactive({ ...defaults })
 const tried = ref(false)
@@ -21,14 +22,15 @@ watch(
   { immediate: true },
 )
 
-const resolvers = computed(() => f.resolvers.split(/[\s,，]+/).map((x) => x.trim()).filter(Boolean))
-const badPort = (v: string) => !/^\d+$/.test(v) || Number(v) < 1 || Number(v) > 65535
+// 拆成一项一项，去掉重复，保持顺序
+const resolvers = computed(() => [...new Set(f.resolvers.split(/[\s,，]+/).map((x) => x.trim()).filter(Boolean))])
+
 const errors = computed(() => ({
-  http: badPort(f.http) ? S.errPort : '',
-  https: badPort(f.https) ? S.errPort : '',
-  // 每项是 IP 或 IP:端口
-  resolvers: !resolvers.value.length || resolvers.value.some((r) => !isIP(r.replace(/:\d+$/, ''))) ? S.errResolvers : '',
-  email: f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim()) ? S.errEmail : '',
+  http: portErr(f.http),
+  https: portErr(f.https),
+  // 逐项校验，报出第一个不合法的那一项
+  resolvers: resolvers.value.map(resolverErr).find(Boolean) || resolversErr(resolvers.value),
+  email: emailErr(f.email),
 }))
 
 const dirty = computed(() => {

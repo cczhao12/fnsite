@@ -4,7 +4,10 @@ import { api, type Credential, type CredentialInput } from '../api'
 import { T } from '../i18n'
 import { data, errText } from '../store'
 import FormRow from './FormRow.vue'
+import PickSelect from './PickSelect.vue'
+import { mobile } from '../lib/mobile'
 import Icon from './Icon.vue'
+import Status from './Status.vue'
 
 const props = defineProps<{ cred?: Credential }>()
 const D = T.credDlg
@@ -28,8 +31,10 @@ watch(() => props.cred, reset, { immediate: true })
 watch(
   () => f.provider,
   () => {
+    // 打开另一份凭据时服务商也会变，那时 reset 已经填好它自己的值和测试结果，不能清掉
+    if (props.cred?.provider === f.provider) return
     testResult.value = null
-    if (!props.cred || props.cred.provider !== f.provider) f.values = {}
+    f.values = {}
   },
 )
 
@@ -75,6 +80,8 @@ async function test() {
   testing.value = false
 }
 
+const msg = computed(() => (!testing.value && testResult.value && !testResult.value.ok ? testResult.value.message : ''))
+
 defineExpose({ validate })
 </script>
 
@@ -82,7 +89,8 @@ defineExpose({ validate })
   <div class="cred">
     <FormRow :label="D.provider">
       <div class="row2">
-        <el-select v-model="f.provider" class="prov">
+        <PickSelect v-if="mobile" v-model="f.provider" :options="data.providers.map((p) => ({ value: p.id, label: p.name }))" :title="D.provider" />
+        <el-select v-else v-model="f.provider" class="prov">
           <el-option v-for="p in data.providers" :key="p.id" :value="p.id" :label="p.name" />
         </el-select>
       </div>
@@ -106,13 +114,15 @@ defineExpose({ validate })
       </div>
       <input v-else v-model="f.values[fl.key]" class="inp mono" :class="{ bad: tried && errors[fl.key] }" autocomplete="off" spellcheck="false" />
     </FormRow>
-    <FormRow :label="D.status">
+    <!-- 状态一行：左边是测试结果，右边是“测试连接”；未通过时报错原文在下面，长了就换行 -->
+    <FormRow :label="D.status" :top="!!msg">
       <div class="test">
-        <span v-if="testing" class="muted">{{ T.creds.testing }}</span>
-        <span v-else-if="testResult" :class="testResult.ok ? 'ok' : 'bad'">{{ testResult.ok ? D.testOk : D.testFail + testResult.message }}</span>
-        <span v-else class="muted">{{ T.creds.never }}</span>
-        <button class="btn sm" :disabled="testing" @click="test">{{ D.test }}</button>
+        <Status v-if="testing" dot="pending" :text="T.creds.testing" />
+        <Status v-else-if="testResult" :dot="testResult.ok ? 'ok' : 'error'" :text="testResult.ok ? T.creds.testOk : T.creds.testFail" />
+        <Status v-else dot="off" :text="T.creds.never" />
+        <button class="btn sm tbtn" :disabled="testing" @click="test">{{ D.test }}</button>
       </div>
+      <div v-if="msg" class="msg">{{ msg }}</div>
     </FormRow>
   </div>
 </template>
@@ -155,17 +165,36 @@ defineExpose({ validate })
   font-size: 13px;
   min-height: 36px;
 }
-.test .btn {
+.tbtn {
   margin-left: auto;
   flex: none;
 }
-.ok {
-  color: var(--success);
-}
-.bad {
-  color: var(--danger);
-}
-.muted {
+/* 报错原文：说明文字的样式，长了就换行（报错里常有不带空格的长串） */
+.msg {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+html.m .test {
+  font-size: 15px;
+}
+html.m .msg {
+  font-size: 13px;
+}
+html.m .eye {
+  right: 6px;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+}
+html.m .eye .icon {
+  width: 20px;
+  height: 20px;
+}
+html.m .pw .inp {
+  padding-right: 48px;
 }
 </style>

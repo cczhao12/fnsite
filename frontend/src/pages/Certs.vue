@@ -2,6 +2,7 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, ref } from 'vue'
 import { api, type Certificate, type ClientCert, type Credential } from '../api'
+import ActionSheet, { type Act } from '../components/ActionSheet.vue'
 import CredForm from '../components/CredForm.vue'
 import Empty from '../components/Empty.vue'
 import Icon from '../components/Icon.vue'
@@ -11,8 +12,10 @@ import Status from '../components/Status.vue'
 import Tip from '../components/Tip.vue'
 import Toggle from '../components/Toggle.vue'
 import ClientScope from '../components/ClientScope.vue'
+import PickSelect from '../components/PickSelect.vue'
 import { copyText } from '../lib/clipboard'
 import { openInFileManager } from '../lib/host'
+import { mobile } from '../lib/mobile'
 import { T } from '../i18n'
 import { certCovers, daysLeft, usable } from '../lib/cert'
 import { caName, certSourceSub, certStatus, expireText, fmtDate, fmtTime, maskKey, siteAddr } from '../lib/view'
@@ -329,11 +332,94 @@ function credKey(c: Credential): string {
   const fld = p?.fields.find((f) => !f.secret) ?? p?.fields[0]
   return fld && c.values[fld.key] ? maskKey(c.values[fld.key]) : T.creds.keySaved
 }
+
+// —— 手机布局：每张卡片右边的 ⋯ 打开操作面板，操作和桌面工具栏一致 ——
+// 证书卡片的重点是还能用多久：剩余天数 + 有效期进度（生效到到期）
+function life(c: Certificate) {
+  if (!c.not_after || c.state === 'pending' || c.state === 'failed') return undefined
+  const d = daysLeft(c.not_after)!
+  const end = Date.parse(c.not_after)
+  const start = c.not_before ? Date.parse(c.not_before) : end - 90 * 86400000
+  const pct = d < 0 ? 0 : Math.min(100, Math.max(3, ((end - Date.now()) / (end - start)) * 100))
+  // 不到 1 天显示小时：自签证书有效期只有 12 小时、自动续签，“0 天后到期”像是马上要过期
+  if (d === 0) {
+    const h = Math.max(1, Math.floor((end - Date.now()) / 3600000))
+    return { num: h, unit: C.mLeftHours, renew: c.source === 'upload' ? C.mManual : C.mAuto, pct, tone: certStatus(c).dot }
+  }
+  return { num: Math.abs(d), unit: d < 0 ? C.mAgo : C.mLeft, renew: c.source === 'upload' ? C.mManual : C.mAuto, pct, tone: certStatus(c).dot }
+}
+// 客户端证书卡片的重点是能访问哪些站点
+function scopeTags(c: ClientCert): string[] {
+  if (!c.sites.length) return [CL.mAll]
+  const names = c.sites
+    .map((id) => data.sites.find((x) => x.id === id && x.proto === 'https' && x.mtls))
+    .filter((x) => !!x)
+    .map((x) => x.name || x.host)
+  return names.length ? names : [CL.scopeEmpty]
+}
+const sheet = ref<{ open: boolean; icon: 'cert' | 'key'; title: string; sub: string; tiles: Act[]; rows: Act[] }>({ open: false, icon: 'cert', title: '', sub: '', tiles: [], rows: [] })
+function certActs(c: Certificate) {
+  selCert.value = c.id
+  sheet.value = {
+    open: true,
+    icon: 'cert',
+    title: c.names[0],
+    sub: [certStatus(c).text, caName(c)].filter(Boolean).join(' · '),
+    tiles: [],
+    rows: [
+      { label: C.retry, icon: 'refresh', act: renew, disabled: c.state !== 'failed' },
+      { label: C.export, icon: 'download', act: openExport, disabled: !c.not_after },
+      { label: C.remove, icon: 'trash', danger: true, act: () => (delOpen.value = true) },
+    ],
+  }
+}
+function clientActs(c: ClientCert) {
+  selClient.value = c.id
+  sheet.value = {
+    open: true,
+    icon: 'key',
+    title: c.name,
+    sub: [clientStatus(c).text, scopeText(c)].join(' · '),
+    tiles: [],
+    rows: [
+      { label: CL.editScope, icon: 'edit', act: openScope, disabled: c.state !== 'ok' },
+      { label: CL.revoke, icon: 'ban', act: () => (revokeOpen.value = true), disabled: c.state !== 'ok' },
+      { label: CL.remove, icon: 'trash', danger: true, act: removeClient, disabled: c.state === 'ok' },
+    ],
+  }
+}
+function credActs(c: Credential) {
+  selCred.value = c.id
+  sheet.value = {
+    open: true,
+    icon: 'key',
+    title: c.name,
+    sub: `${providerName(c.provider)} · ${credKey(c)}`,
+    tiles: [
+      { label: T.common.edit, icon: 'edit', act: () => openCred(c) },
+      { label: T.creds.test, icon: 'refresh', act: () => testCred(c), disabled: !!testingId.value },
+    ],
+    rows: [{ label: T.creds.remove, icon: 'trash', danger: true, act: () => deleteCred(c) }],
+  }
+}
+function fabAdd() {
+  if (certTab.value === 'certs') openCert()
+  else if (certTab.value === 'clients') openIssue()
+  else openCred()
+}
 </script>
 
 <template>
-  <section class="page">
-    <div class="ptabs">
+  <section class="page" :class="{ fabp: mobile }">
+    <template v-if="mobile">
+      <div class="mtabs">
+        <span :class="{ on: certTab === 'certs' }" @click="certTab = 'certs'">{{ C.tabCerts }}<em>{{ data.certs.length }}</em></span>
+        <span :class="{ on: certTab === 'clients' }" @click="certTab = 'clients'">{{ CL.tab }}<em>{{ data.clients.length }}</em></span>
+        <span :class="{ on: certTab === 'creds' }" @click="certTab = 'creds'">{{ C.tabCreds }}<em>{{ data.creds.length }}</em></span>
+      </div>
+      <input v-if="certTab === 'certs' ? data.certs.length : certTab === 'clients' ? data.clients.length : data.creds.length" v-model="q[certTab]" type="search" class="search msearch" :placeholder="certTab === 'certs' ? C.search : certTab === 'clients' ? CL.search : T.creds.search" />
+    </template>
+    <div v-else class="ptabs">
       <span :class="{ on: certTab === 'certs' }" @click="certTab = 'certs'">{{ C.tabCerts }}<em>{{ data.certs.length }}</em></span>
       <span :class="{ on: certTab === 'clients' }" @click="certTab = 'clients'">{{ CL.tab }}<em>{{ data.clients.length }}</em></span>
       <span :class="{ on: certTab === 'creds' }" @click="certTab = 'creds'">{{ C.tabCreds }}<em>{{ data.creds.length }}</em></span>
@@ -342,7 +428,16 @@ function credKey(c: Credential): string {
 
     <template v-if="certTab === 'certs'">
       <template v-if="data.certs.length">
-        <div class="bar">
+        <div v-if="mobile" class="mtools">
+          <div class="pills">
+            <span :class="{ on: filter === 'all' }" @click="filter = 'all'">{{ C.filterAll }}</span>
+            <span :class="{ on: filter === 'acme' }" @click="filter = 'acme'">{{ C.filterAcme }}</span>
+            <span :class="{ on: filter === 'upload' }" @click="filter = 'upload'">{{ C.filterUpload }}</span>
+            <span :class="{ on: filter === 'self' }" @click="filter = 'self'">{{ C.filterSelf }}</span>
+          </div>
+          <button class="btn sm soft" @click="openAssign">{{ C.assign }}</button>
+        </div>
+        <div v-else class="bar">
           <button class="btn" @click="openCert()"><Icon name="plus" />{{ C.add }}</button>
           <el-dropdown trigger="click" :disabled="!cur" @command="onOp">
             <button class="btn" :disabled="!cur">{{ C.ops }} ▾</button>
@@ -371,7 +466,29 @@ function credKey(c: Credential): string {
         <div class="scroll">
           <div class="clist">
             <div v-for="c in certRows" :key="c.id" class="ci" :class="{ sel: selCert === c.id }">
-              <div class="chd" @click="pickCert(c)">
+              <div v-if="mobile" class="mcert" @click="pickCert(c)">
+                <div class="mc-h">
+                  <span class="mic"><Icon name="cert" /></span>
+                  <div class="mmid">
+                    <div class="mh">{{ c.names[0] }}</div>
+                    <div v-if="c.names.length > 1" class="ms al">{{ c.names.slice(1).join('、') }}</div>
+                  </div>
+                  <button class="mdots" type="button" :aria-label="T.common.more" @click.stop="certActs(c)"><Icon name="more" /></button>
+                </div>
+                <div v-if="life(c)" class="life">
+                  <div class="lt"><b :class="life(c)!.tone">{{ life(c)!.num }}</b><span>{{ life(c)!.unit }}，{{ life(c)!.renew }}</span><em>{{ fmtDate(c.not_after!) }}</em></div>
+                  <div class="lbar"><i :class="life(c)!.tone" :style="{ width: life(c)!.pct + '%' }" /></div>
+                </div>
+                <div v-else class="mstate" :class="certStatus(c).dot">
+                  <Status :dot="certStatus(c).dot" :text="certStatus(c).text" />
+                  <small v-if="certStatus(c, true).sub">{{ certStatus(c, true).sub }}</small>
+                </div>
+                <div class="mc-f">
+                  <span>{{ [caName(c), certSourceSub(c, credById, providerName)].filter(Boolean).join(' · ') }}</span>
+                  <span class="nw">{{ C.mSites(c.sites.length) }}</span>
+                </div>
+              </div>
+              <div v-else class="chd" @click="pickCert(c)">
                 <span class="lock" :class="certStatus(c).dot"><Icon name="cert" /></span>
                 <div class="cmain">
                   <div class="cl1">
@@ -445,7 +562,28 @@ function credKey(c: Credential): string {
     </template>
 
     <template v-else-if="certTab === 'clients'">
-      <template v-if="data.clients.length">
+      <template v-if="data.clients.length && mobile">
+        <div v-for="c in clientRows" :key="c.id" class="mc mclient" :class="{ off: c.state === 'revoked' }" @click="clientActs(c)">
+          <div class="mc-h">
+            <span class="mic"><Icon name="license" /></span>
+            <div class="mmid">
+              <div class="mh">{{ c.name }}</div>
+              <div class="ms"><Status :dot="clientStatus(c).dot" :text="clientStatus(c).text" /></div>
+            </div>
+            <button class="mdots" type="button" :aria-label="T.common.more" @click.stop="clientActs(c)"><Icon name="more" /></button>
+          </div>
+          <div class="acc">
+            <span class="ak">{{ CL.mAccess }}</span>
+            <span v-for="t in scopeTags(c)" :key="t" class="stag">{{ t }}</span>
+          </div>
+          <div class="mc-f">
+            <span>{{ CL.colIssued }} {{ fmtDate(c.issued_at) }}</span>
+            <span>{{ CL.colExpire }} {{ c.forever ? CL.forever : fmtDate(c.not_after) }}</span>
+          </div>
+        </div>
+        <div class="mnote">{{ CL.desc }}</div>
+      </template>
+      <template v-else-if="data.clients.length">
         <div class="bar">
           <button class="btn" @click="openIssue"><Icon name="plus" />{{ CL.issue }}</button>
           <button class="btn" :disabled="!curClient || curClient.state !== 'ok'" @click="openScope">{{ CL.editScope }}</button>
@@ -487,7 +625,8 @@ function credKey(c: Credential): string {
             <input v-model="issueName" class="inp" :placeholder="CL.namePh" />
           </FormRow>
           <FormRow :label="CL.valid">
-            <el-select v-model="issueYears" style="width: 100%">
+            <PickSelect v-if="mobile" v-model="issueYears" :options="[1, 2, 5, 10, 0].map((n) => ({ value: n, label: CL.years(n) }))" :title="CL.valid" />
+            <el-select v-else v-model="issueYears" style="width: 100%">
               <el-option v-for="n in [1, 2, 5, 10, 0]" :key="n" :label="CL.years(n)" :value="n" />
             </el-select>
           </FormRow>
@@ -508,7 +647,7 @@ function credKey(c: Credential): string {
         </div>
         <template #footer>
           <template v-if="!issued">
-            <button class="btn" @click="closeIssue">{{ T.common.cancel }}</button>
+            <button class="btn cancel" @click="closeIssue">{{ T.common.cancel }}</button>
             <button class="btn pri" :disabled="!issueName.trim() || issuing" @click="doIssue">{{ CL.issue }}</button>
           </template>
           <template v-else>
@@ -523,7 +662,7 @@ function credKey(c: Credential): string {
           <ClientScope v-model="scopeEdit" />
         </FormRow>
         <template #footer>
-          <button class="btn" @click="scopeOpen = false">{{ T.common.cancel }}</button>
+          <button class="btn cancel" @click="scopeOpen = false">{{ T.common.cancel }}</button>
           <button class="btn pri" @click="saveScope">{{ T.common.save }}</button>
         </template>
       </Modal>
@@ -531,14 +670,32 @@ function credKey(c: Credential): string {
       <Modal :open="revokeOpen" :title="CL.revoke" small @close="revokeOpen = false">
         <div class="kv-text">{{ CL.revokeConfirm(curClient?.name ?? '') }}</div>
         <template #footer>
-          <button class="btn" @click="revokeOpen = false">{{ T.common.cancel }}</button>
+          <button class="btn cancel" @click="revokeOpen = false">{{ T.common.cancel }}</button>
           <button class="btn pri" @click="doRevoke">{{ CL.revoke }}</button>
         </template>
       </Modal>
     </template>
 
     <template v-else>
-      <template v-if="data.creds.length">
+      <template v-if="data.creds.length && mobile">
+        <!-- DNS 凭据信息少，不分重点区：一行卡片，左边名称、服务商、打码的密钥，右边测试结果和在用证书数 -->
+        <div v-for="c in credRows" :key="c.id" class="mc mcred" @click="credActs(c)">
+          <span class="mic"><Icon name="key" /></span>
+          <div class="mmid">
+            <div class="mh">{{ c.name }}<span class="pv">{{ providerName(c.provider) }}</span></div>
+            <div class="ms mono">{{ credKey(c) }}</div>
+          </div>
+          <div class="cr">
+            <span class="ms">
+              <Status v-if="c.last_test" :dot="c.last_test.ok ? 'ok' : 'error'" :text="c.last_test.ok ? T.creds.testOk : T.creds.testFail" />
+              <Status v-else dot="off" :text="T.creds.never" />
+            </span>
+            <small>{{ T.creds.usedBy(c.used_by.length) }}</small>
+          </div>
+        </div>
+        <div class="mnote">{{ T.creds.hint }}</div>
+      </template>
+      <template v-else-if="data.creds.length">
         <div class="bar">
           <button class="btn" @click="openCred()"><Icon name="plus" />{{ T.creds.add }}</button>
           <button class="btn" :disabled="!curCred" @click="openCred(curCred)">{{ T.creds.edit }}</button>
@@ -547,7 +704,15 @@ function credKey(c: Credential): string {
           <div class="r note">{{ T.creds.desc }}</div>
         </div>
         <div class="scroll">
-          <table class="tbl click">
+          <!-- 列宽固定：测试失败的报错可能很长，单行省略，悬停看全文 -->
+          <table class="tbl click fixed">
+            <colgroup>
+              <col style="width: 14%" />
+              <col style="width: 16%" />
+              <col style="width: 16%" />
+              <col />
+              <col style="width: 16%" />
+            </colgroup>
             <thead>
               <tr>
                 <th>{{ T.creds.colName }}</th>
@@ -562,11 +727,11 @@ function credKey(c: Credential): string {
                 <td class="b0 nw">{{ c.name }}</td>
                 <td class="nw">{{ providerName(c.provider) }}</td>
                 <td class="mono">{{ credKey(c) }}</td>
-                <td>
-                  <Status v-if="c.last_test" :dot="c.last_test.ok ? 'ok' : 'error'" :text="c.last_test.ok ? T.creds.testOk : T.creds.testFail" :sub="(c.last_test.ok ? '' : c.last_test.message + ' · ') + fmtTime(c.last_test.at)" />
+                <td :title="c.last_test && !c.last_test.ok ? c.last_test.message : undefined">
+                  <Status v-if="c.last_test" :dot="c.last_test.ok ? 'ok' : 'error'" :text="c.last_test.ok ? T.creds.testOk : T.creds.testFail" :sub="fmtTime(c.last_test.at) + (c.last_test.ok ? '' : ' · ' + c.last_test.message)" />
                   <span v-else>{{ T.creds.never }}</span>
                 </td>
-                <td class="mono">{{ c.used_by.map((id) => certById.get(id)?.names[0] ?? id).join('、') || T.common.none }}</td>
+                <td class="mono" :title="c.used_by.map((id) => certById.get(id)?.names[0] ?? id).join('、') || undefined">{{ c.used_by.map((id) => certById.get(id)?.names[0] ?? id).join('、') || T.common.none }}</td>
               </tr>
             </tbody>
           </table>
@@ -585,7 +750,7 @@ function credKey(c: Credential): string {
         <span class="muted">{{ T.exportDlg.logged }}</span>
       </div>
       <template #footer>
-        <button class="btn" @click="exportOpen = false">{{ T.common.cancel }}</button>
+        <button class="btn cancel" @click="exportOpen = false">{{ T.common.cancel }}</button>
         <button class="btn pri" :disabled="exporting" @click="doExport">{{ T.exportDlg.export }}</button>
       </template>
     </Modal>
@@ -602,7 +767,7 @@ function credKey(c: Credential): string {
       </div>
       <div v-if="!impact.revert.length && !impact.lose.length" class="impact muted">{{ T.certDel.noImpact }}</div>
       <template #footer>
-        <button class="btn" @click="delOpen = false">{{ T.common.cancel }}</button>
+        <button class="btn cancel" @click="delOpen = false">{{ T.common.cancel }}</button>
         <button class="btn dng solid" @click="doDelete">{{ T.common.delete }}</button>
       </template>
     </Modal>
@@ -626,7 +791,13 @@ function credKey(c: Credential): string {
               <span v-if="s.name" class="sub">{{ s.name }}</span>
             </td>
             <td>
-              <el-select v-model="assignSel[s.id]" class="full" :class="{ nocover: !data.certs.some((c) => certCovers(c, s.host)) }">
+              <PickSelect
+                v-if="mobile"
+                v-model="assignSel[s.id]"
+                :options="certChoices(s.host, !hostError(s.host), data.certs, assignSel[s.id] === 'auto' ? '' : assignSel[s.id])"
+                :title="siteAddr(s)"
+              />
+              <el-select v-else v-model="assignSel[s.id]" class="full" :class="{ nocover: !data.certs.some((c) => certCovers(c, s.host)) }">
                 <el-option v-for="o in certChoices(s.host, !hostError(s.host), data.certs, assignSel[s.id] === 'auto' ? '' : assignSel[s.id])" :key="o.value" :label="o.label" :value="o.value" />
               </el-select>
             </td>
@@ -635,7 +806,7 @@ function credKey(c: Credential): string {
       </table>
       <Empty v-else icon="site" :title="C.assignEmpty" />
       <template #footer>
-        <button class="btn" @click="assignOpen = false">{{ T.common.cancel }}</button>
+        <button class="btn cancel" @click="assignOpen = false">{{ T.common.cancel }}</button>
         <button class="btn pri" :disabled="assigning" @click="saveAssign">{{ T.common.save }}</button>
       </template>
     </Modal>
@@ -643,10 +814,15 @@ function credKey(c: Credential): string {
     <Modal :fixed="420" :open="credOpen" :title="editing ? T.credDlg.titleEdit : T.credDlg.titleNew" @close="credOpen = false">
       <CredForm v-if="credOpen" ref="credForm" :cred="editing" />
       <template #footer>
-        <button class="btn" @click="credOpen = false">{{ T.common.cancel }}</button>
+        <button class="btn cancel" @click="credOpen = false">{{ T.common.cancel }}</button>
         <button class="btn pri" :disabled="savingCred" @click="saveCred">{{ T.common.save }}</button>
       </template>
     </Modal>
+
+    <template v-if="mobile">
+      <button class="mfab" type="button" :aria-label="T.common.add" @click="fabAdd"><Icon name="plus" /></button>
+      <ActionSheet :open="sheet.open" :icon="sheet.icon" :title="sheet.title" :sub="sheet.sub" :tiles="sheet.tiles" :rows="sheet.rows" @close="sheet.open = false" />
+    </template>
   </section>
 </template>
 
@@ -927,5 +1103,216 @@ td.warn {
 }
 .impact.bad div:first-child {
   color: var(--danger);
+}
+
+/* —— 手机 —— */
+.mtools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.mtools .pills {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mtools .pills span {
+  height: 30px;
+  line-height: 30px;
+  font-size: 13px;
+  border-radius: 15px;
+  background: var(--panel);
+  flex: none;
+}
+.mtools .pills span.on {
+  background: var(--primary);
+}
+.mtools .btn {
+  flex: none;
+}
+.mnote {
+  margin: 4px 4px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+html.m .clist {
+  gap: 10px;
+}
+.mcert {
+  padding: 14px 16px 0;
+  cursor: pointer;
+}
+.al {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.life {
+  margin-top: 14px;
+}
+.lt {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.lt b {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-0);
+}
+.lt b.warn {
+  color: var(--warning);
+}
+.lt b.error {
+  color: var(--danger);
+}
+.lt span {
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.lt em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.lbar {
+  height: 4px;
+  margin-top: 10px;
+  border-radius: 2px;
+  background: var(--fill);
+  overflow: hidden;
+}
+.lbar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--success);
+}
+.lbar i.warn {
+  background: var(--warning);
+}
+.lbar i.error {
+  background: var(--danger);
+}
+.mstate {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--primary-bg);
+  font-size: 14px;
+}
+.mstate.error {
+  background: var(--danger-bg);
+}
+.mstate small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.mc-f .nw {
+  flex: none;
+}
+.acc {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+.ak {
+  font-size: 12px;
+  color: var(--text-3);
+  margin-right: 2px;
+}
+.stag {
+  font-size: 13px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: var(--app);
+  color: var(--text-1);
+}
+.mclient.off > * {
+  opacity: 0.5;
+}
+.mc.mcred {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+}
+.pv {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.cr {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.cr small {
+  font-size: 12px;
+  color: var(--text-3);
+}
+html.m .ci,
+html.m .ci.sel {
+  background: var(--panel);
+  border: 0;
+  border-radius: 14px;
+}
+html.m .cbody {
+  grid-template-columns: 84px 1fr;
+  margin: 0 16px;
+  padding: 10px 0 14px;
+  border-top: 1px solid var(--divider);
+  font-size: 14px;
+}
+html.m .cbody .sh-list {
+  grid-template-columns: 16px 1fr auto;
+}
+html.m .cbody .sh-path {
+  display: none;
+}
+html.m .cbody .root {
+  flex-wrap: wrap;
+}
+html.m .assign thead {
+  display: none;
+}
+html.m .assign,
+html.m .assign tbody,
+html.m .assign tr,
+html.m .assign td {
+  display: block;
+  width: 100%;
+}
+html.m .assign tr {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--divider);
+}
+html.m .assign td {
+  height: auto;
+  border: 0;
+  padding: 4px 0;
+  white-space: normal;
+}
+html.m .p12 {
+  grid-template-columns: 56px 1fr;
+}
+html.m .p12 .v {
+  flex-wrap: wrap;
 }
 </style>

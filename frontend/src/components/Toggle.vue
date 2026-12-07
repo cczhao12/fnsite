@@ -48,6 +48,22 @@ const model = defineModel<boolean>({ required: true })
 .sw.on::after {
   left: 14px;
 }
+/* 手机上用大号开关（44×26），便于点按 */
+html.m .sw {
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+}
+html.m .sw::after {
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+html.m .sw.on::after {
+  left: 21px;
+}
 .sw:disabled {
   opacity: 0.4;
   cursor: not-allowed;

@@ -45,6 +45,7 @@ export interface Certificate {
   source: CertSource
   names: string[]
   state: CertState
+  not_before?: string // 生效时间，和 not_after 来自同一张证书
   not_after?: string // ISO 时间；还没签发时为空
   issuer?: string // 上传的证书：签发机构
   credential_id?: string // ACME
@@ -138,7 +139,6 @@ export interface VersionInfo {
 export interface ServiceStatus {
   running: boolean
   ports: number[]
-  started_at: string
   error?: string // 当前配置没有加载成功的原因（例如端口被别的程序占用）
 }
 

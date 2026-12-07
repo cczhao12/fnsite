@@ -8,6 +8,7 @@
     "build": "vue-tsc --noEmit && vite build"
   },
   "dependencies": {
+    "@lucide/vue": "1.88.0",
     "@trimjs/web-app": "0.7.0",
     "element-plus": "2.14.9",
     "vue": "3.5.46"

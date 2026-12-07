@@ -57,6 +57,21 @@ html.dark {
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
 }
 
+/* 手机布局的弹出面板（参照飞牛 App）：表单面板 --sheet 里的输入框、选项用 --fill；
+   操作面板 --sheet-act 里的大按钮和行用 --tile；图标块用中性色，状态只靠圆点和文字颜色。 */
+:root {
+  --sheet: #fff;
+  --fill: #f2f3f5;
+  --sheet-act: #fff;
+  --tile: #f2f3f5;
+}
+html.dark {
+  --sheet: #0c0c0d;
+  --fill: #1f2021;
+  --sheet-act: #1f2021;
+  --tile: #0c0c0d;
+}
+
 :root,
 html.dark {
   --el-color-primary: var(--primary);

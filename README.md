@@ -95,34 +95,16 @@ DNS 验证向 Let's Encrypt 申请，自动续期；支持阿里云、腾讯云�
 <td width="50%">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/home.png">
-  <img alt="概览" src="screenshots/home-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktop/home.png">
+  <img alt="概览" src="screenshots/desktop/home-light.png">
 </picture>
 
 </td>
 <td width="50%">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/sites.png">
-  <img alt="站点" src="screenshots/sites-light.png">
-</picture>
-
-</td>
-</tr>
-<tr>
-<td width="50%">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/certs.png">
-  <img alt="证书" src="screenshots/certs-light.png">
-</picture>
-
-</td>
-<td width="50%">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/logs.png">
-  <img alt="日志" src="screenshots/logs-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktop/sites.png">
+  <img alt="站点" src="screenshots/desktop/sites-light.png">
 </picture>
 
 </td>
@@ -131,21 +113,161 @@ DNS 验证向 Let's Encrypt 申请，自动续期；支持阿里云、腾讯云�
 <td width="50%">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/settings.png">
-  <img alt="设置" src="screenshots/settings-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktop/certs.png">
+  <img alt="证书" src="screenshots/desktop/certs-light.png">
 </picture>
 
 </td>
 <td width="50%">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/about.png">
-  <img alt="关于" src="screenshots/about-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktop/logs.png">
+  <img alt="日志" src="screenshots/desktop/logs-light.png">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="50%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktop/settings.png">
+  <img alt="设置" src="screenshots/desktop/settings-light.png">
+</picture>
+
+</td>
+<td width="50%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktop/clients.png">
+  <img alt="客户端证书" src="screenshots/desktop/clients-light.png">
 </picture>
 
 </td>
 </tr>
 </table>
+
+<details>
+<summary>📱 手机上（fnOS App 或手机浏览器）自动换成手机布局，点击展开截图</summary>
+
+<table>
+<tr>
+<td width="33%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/phone/home.png">
+  <img alt="手机 · 概览" src="screenshots/phone/home-light.png">
+</picture>
+
+</td>
+<td width="33%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/phone/sites.png">
+  <img alt="手机 · 站点" src="screenshots/phone/sites-light.png">
+</picture>
+
+</td>
+<td width="33%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/phone/certs.png">
+  <img alt="手机 · 证书" src="screenshots/phone/certs-light.png">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="33%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/phone/logs.png">
+  <img alt="手机 · 日志" src="screenshots/phone/logs-light.png">
+</picture>
+
+</td>
+<td width="33%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/phone/settings.png">
+  <img alt="手机 · 设置" src="screenshots/phone/settings-light.png">
+</picture>
+
+</td>
+<td width="33%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/phone/clients.png">
+  <img alt="手机 · 客户端证书" src="screenshots/phone/clients-light.png">
+</picture>
+
+</td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary>📱 平板在 fnOS App 里同样用手机布局，点击展开截图（iPad 横屏）</summary>
+
+<table>
+<tr>
+<td width="50%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/pad/home.png">
+  <img alt="平板 · 概览" src="screenshots/pad/home-light.png">
+</picture>
+
+</td>
+<td width="50%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/pad/sites.png">
+  <img alt="平板 · 站点" src="screenshots/pad/sites-light.png">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="50%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/pad/certs.png">
+  <img alt="平板 · 证书" src="screenshots/pad/certs-light.png">
+</picture>
+
+</td>
+<td width="50%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/pad/clients.png">
+  <img alt="平板 · 客户端证书" src="screenshots/pad/clients-light.png">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="50%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/pad/logs.png">
+  <img alt="平板 · 日志" src="screenshots/pad/logs-light.png">
+</picture>
+
+</td>
+<td width="50%">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/pad/settings.png">
+  <img alt="平板 · 设置" src="screenshots/pad/settings-light.png">
+</picture>
+
+</td>
+</tr>
+</table>
+
+</details>
 
 ## 📦 安装和升级
 
@@ -171,8 +293,8 @@ arm 版本没有在 fnOS 真机上测试过，只确认了程序能在 arm 上�
 证书 → DNS 凭据 → 新增，选服务商、填 API 密钥。保存时会测试连接。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/step-cred.png">
-  <img alt="新建 DNS 凭据" src="screenshots/step-cred-light.png" width="720">
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktop/cred-dialog.png">
+  <img alt="新建 DNS 凭据" src="screenshots/desktop/cred-dialog-light.png" width="720">
 </picture>
 
 **3. 申请证书**
@@ -180,8 +302,8 @@ arm 版本没有在 fnOS 真机上测试过，只确认了程序能在 arm 上�
 证书 → 新增 → 申请免费证书，用“泛域名模板”填入 `*.example.com` 和 `example.com`，选择刚才的凭据。通常 1～3 分钟签发完成。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/step-cert.png">
-  <img alt="申请证书" src="screenshots/step-cert-light.png" width="720">
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktop/cert-dialog.png">
+  <img alt="申请证书" src="screenshots/desktop/cert-dialog-light.png" width="720">
 </picture>
 
 **4. 新建站点**
@@ -189,8 +311,8 @@ arm 版本没有在 fnOS 真机上测试过，只确认了程序能在 arm 上�
 站点 → 新增站点，地址选 HTTPS、填 `git.example.com`，后端填 `127.0.0.1:3000`。证书会按域名自动匹配。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/step-site.png">
-  <img alt="新建站点" src="screenshots/step-site-light.png" width="720">
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktop/site-dialog.png">
+  <img alt="新建站点" src="screenshots/desktop/site-dialog-light.png" width="720">
 </picture>
 
 之后再加站点只需要第 4 步，泛域名证书会自动续期。

@@ -13,6 +13,9 @@ body {
   font-family: var(--font);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+}
+/* 桌面布局按 fnOS 默认窗口设计，窗口再小就出滚动条，不折叠 */
+html:not(.m) body {
   min-width: 1100px;
   min-height: 596px;
 }
@@ -458,4 +461,309 @@ textarea.inp {
 }
 .inp.mono::placeholder {
   font-family: var(--font);
+}
+
+/* ================= 手机布局（lib/mobile.ts 给 <html> 加 .m） =================
+   参照飞牛 App：页面底色 --app，内容是整宽圆角卡片；弹出面板里输入框是无边框的填充色圆角块。
+   触控目标不小于 44px；输入框字号 16px，iOS 聚焦时不会放大页面。 */
+html.m body {
+  font-size: 15px;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+html.m .btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+}
+html.m .btn.sm {
+  height: 32px;
+  font-size: 13px;
+}
+/* 次要按钮：浅主色底 + 主色字（去申请、续期、测试连接等） */
+html.m .btn.soft {
+  border: 0;
+  background: var(--primary-bg);
+  color: var(--primary);
+  font-weight: 500;
+}
+html.m .inp,
+html.m .search {
+  font-size: 16px;
+}
+html.m .inp.mono {
+  font-size: 15px;
+}
+html.m .st-mask .inp {
+  height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--fill);
+  padding: 0 16px;
+}
+html.m .st-mask textarea.inp {
+  height: 120px;
+  padding: 12px 16px;
+  font-size: 14px;
+}
+html.m .st-mask .inp.bad {
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+html.m .st-mask .el-select__wrapper {
+  min-height: 48px;
+  border-radius: 12px;
+  background: var(--fill);
+  box-shadow: none;
+  padding: 0 16px;
+  font-size: 16px;
+}
+html.m .st-mask .el-select__wrapper.is-focused {
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+/* 面板底部按钮整宽；取消由右上角 ✕ 代替 */
+html.m .st-mask .sf .btn {
+  flex: 1;
+  height: 48px;
+  border-radius: 12px;
+  font-size: 16px;
+  justify-content: center;
+}
+html.m .st-mask .sf .btn.cancel {
+  display: none;
+}
+html.m .el-message-box {
+  width: calc(100vw - 48px);
+  max-width: 400px;
+}
+html.m .el-message-box .el-button {
+  height: 40px;
+  min-width: 80px;
+}
+html.m .el-message {
+  max-width: calc(100vw - 32px);
+  top: calc(16px + env(safe-area-inset-top)) !important;
+}
+html.m .el-select-dropdown__item {
+  height: 44px;
+  line-height: 44px;
+  font-size: 16px;
+}
+/* 页内标签：平分整行，文字加短下划线；吸顶，内容往上滚时标签留在顶部 */
+html.m .mtabs {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 8px 14px;
+  background: var(--app);
+  font-size: 16px;
+  color: var(--text-2);
+}
+html.m .mtabs > span {
+  position: relative;
+  white-space: nowrap;
+  line-height: 24px;
+  user-select: none;
+  cursor: pointer;
+}
+html.m .mtabs > span em {
+  font-style: normal;
+  margin-left: 4px;
+}
+html.m .mtabs > span.on {
+  color: var(--text-0);
+  font-weight: 600;
+}
+html.m .mtabs > span.on::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 16px;
+  height: 3px;
+  margin-left: -8px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+html.m .msearch {
+  display: block;
+  width: 100%;
+  height: 40px;
+  margin: 0 0 12px;
+  border: 0;
+  border-radius: 20px;
+  background-color: var(--panel);
+  background-position: 14px 13px;
+  padding: 0 16px 0 36px;
+}
+/* 列表卡片 */
+/* 列表卡片（参照飞牛 App）：头部 .mc-h（图标、标题、状态、⋯），中间放这种对象最重要的信息，底部 .mc-f 是次要信息 */
+html.m .mc {
+  background: var(--panel);
+  border-radius: 14px;
+  padding: 14px 16px 0;
+  margin-bottom: 10px;
+}
+html.m .mc-h {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+html.m .mc-h.line {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--divider);
+}
+html.m .mc-f {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 0 10px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+html.m .mc-f:empty {
+  min-height: 14px;
+  padding: 0;
+}
+html.m .mcard {
+  background: var(--panel);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 10px;
+}
+html.m .mrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+html.m .mic {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--app);
+  border: 1px solid var(--divider);
+  color: var(--text-1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+html.m .mic .icon {
+  width: 20px;
+  height: 20px;
+}
+html.m .mmid {
+  flex: 1;
+  min-width: 0;
+}
+html.m .mh {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-0);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.m .ms {
+  font-size: 13px;
+  color: var(--text-2);
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.m .mdots {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -8px -10px -8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 20px;
+  letter-spacing: 1px;
+  line-height: 1;
+  cursor: pointer;
+}
+/* 新增按钮放在页面内容最后，吸在滚动区底部：滚动时留在右下角，滚到底时自己占位置，不挡最后一张卡片。
+   带这个按钮的页面加 .fabp：竖向排列、至少占满一屏，内容少时按钮被 margin-top: auto 推到底部 */
+html.m .page.fabp {
+  display: flex;
+  flex-direction: column;
+}
+html.m .mfab {
+  position: sticky;
+  bottom: 0; /* 吸底位置从滚动区的内边距里面算，离底栏的距离就是 .mmain 的下内边距 */
+  align-self: flex-end;
+  flex: none;
+  margin: auto 8px 0 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--primary);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(0, 102, 255, 0.4);
+  z-index: 10;
+  cursor: pointer;
+}
+html.m .mfab .icon {
+  width: 26px;
+  height: 26px;
+  stroke-width: 1.6;
+}
+html.m .mgt {
+  font-size: 14px;
+  color: var(--text-2);
+  margin: 18px 4px 8px;
+}
+html.m .mgt:first-child {
+  margin-top: 4px;
+}
+html.m .page {
+  display: block;
+  min-height: 100%;
+}
+/* 页面顶部的间距；以吸顶标签开头的页面由标签自己留 */
+html.m .page > :first-child:not(.mtabs) {
+  margin-top: 12px;
+}
+html.m .page > .empty {
+  min-height: calc(100vh - 140px);
+}
+html.m .card {
+  background: var(--panel);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+html.m .scroll {
+  overflow: visible;
+  padding: 0;
+}
+/* 卡片副标题里的状态：和文字同一行对齐 */
+html.m .ms .st {
+  display: inline;
+}
+html.m .ms .st::before {
+  display: inline-block;
+  vertical-align: 1px;
+  margin-right: 5px;
+}
+/* 面板里的次要按钮：填充色、无边框，和输入框同高 */
+html.m .st-mask .btn:not(.pri):not(.dng):not(.link):not(.on) {
+  border-color: transparent;
+  background: var(--fill);
+}
+html.m .st-mask .sb .btn:not(.sm):not(.link) {
+  height: 48px;
+  border-radius: 12px;
 }

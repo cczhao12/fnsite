@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import { ElMessageBox } from 'element-plus'
 import { computed, ref } from 'vue'
 import { api, type Site } from '../api'
+import ActionSheet, { type Act } from '../components/ActionSheet.vue'
 import Empty from '../components/Empty.vue'
 import Icon from '../components/Icon.vue'
 import Status from '../components/Status.vue'
 import Toggle from '../components/Toggle.vue'
 import { T } from '../i18n'
 import { siteAddr, siteBad, siteStatus, siteUrl } from '../lib/view'
+import { mobile } from '../lib/mobile'
 import { redirectFromPort } from '../lib/validate'
 import type { Site as SiteT } from '../api'
 
@@ -38,10 +41,87 @@ const rows = computed(() => {
 async function toggle(s: Site, v: boolean) {
   if (await run(() => api.setSiteEnabled(s.id, v), v ? T.sites.enabledOn(s.host) : T.sites.enabledOff(s.host))) await refresh()
 }
+
+// —— 手机布局：点卡片弹出操作面板 ——
+const actId = ref('')
+const actSite = computed(() => data.sites.find((s) => s.id === actId.value))
+const actOpen = ref(false)
+function showActs(s: Site) {
+  actId.value = s.id
+  actOpen.value = true
+}
+const tiles = computed<Act[]>(() => {
+  const s = actSite.value
+  if (!s) return []
+  return [
+    { label: T.sites.mOpen, icon: 'open', act: () => window.open(siteUrl(s), '_blank', 'noopener'), disabled: !s.enabled },
+    s.enabled ? { label: T.sites.mDisable, icon: 'pause', act: () => toggle(s, false) } : { label: T.sites.mEnable, icon: 'play', act: () => toggle(s, true) },
+    { label: T.common.edit, icon: 'edit', act: () => openSite(s.id) },
+  ]
+})
+const acts = computed<Act[]>(() => {
+  const s = actSite.value
+  return s ? [{ label: T.common.delete, icon: 'trash', danger: true, act: () => remove(s) }] : []
+})
+async function remove(s: Site) {
+  try {
+    await ElMessageBox.confirm(T.siteDlg.removeConfirm(s.host), T.siteDlg.removeTitle, {
+      confirmButtonText: T.common.delete,
+      cancelButtonText: T.common.cancel,
+      confirmButtonClass: 'el-button--danger',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  if (await run(() => api.deleteSite(s.id), T.common.deleted)) await refresh()
+}
+const target = (s: Site) => (s.kind === 'proxy' ? s.upstream : s.dir)
+// 卡片底部的次要信息：类型、HTTP 跳转、mTLS
+const extra = (s: Site) => [s.kind === 'proxy' ? T.sites.proxy : T.sites.dir, s.proto === 'https' && s.redirect ? T.siteDlg.redirect : '', s.proto === 'https' && s.mtls ? 'mTLS' : ''].filter(Boolean).join(' · ')
 </script>
 
 <template>
-  <section class="page">
+  <section v-if="mobile" class="page fabp">
+    <template v-if="data.sites.length">
+      <div class="mtabs">
+        <span :class="{ on: filter === 'all' }" @click="filter = 'all'">{{ T.sites.tabAll(counts.all) }}</span>
+        <span :class="{ on: filter === 'bad' }" @click="filter = 'bad'">{{ T.sites.tabBad(counts.bad) }}</span>
+        <span :class="{ on: filter === 'off' }" @click="filter = 'off'">{{ T.sites.tabOff(counts.off) }}</span>
+      </div>
+      <input v-model="q" class="search msearch" type="search" :placeholder="T.sites.search" />
+      <!-- 卡片三层：图标/名称/状态/⋯，重点是访问地址 → 目的地，下面是次要信息 -->
+      <div v-for="{ s, st } in rows" :key="s.id" class="mc sc" :class="{ off: !s.enabled }" @click="showActs(s)">
+        <div class="mc-h line">
+          <span class="mic"><Icon :name="s.kind === 'proxy' ? 'proxy' : 'static'" /></span>
+          <div class="mmid">
+            <div class="mh">{{ s.name || s.host }}</div>
+            <div class="ms"><Status :dot="st.dot" :text="st.text" /><span v-if="st.sub" :class="st.subTone"> · {{ st.sub }}</span></div>
+          </div>
+          <button class="mdots" type="button" :aria-label="T.common.more" @click.stop="showActs(s)"><Icon name="more" /></button>
+        </div>
+        <div class="route">
+          <div class="u1">{{ siteAddr(s) }}</div>
+          <div class="u2"><Icon name="arrow" /><span class="mono">{{ target(s) }}</span></div>
+        </div>
+        <div class="mc-f">
+          <span>{{ extra(s) }}</span>
+          <a v-if="st.apply" href="#" @click.stop.prevent="openCert([s.host])">{{ T.siteStatus.apply }}</a>
+        </div>
+      </div>
+      <Empty v-if="!rows.length" icon="site" :title="T.sites.noMatch" />
+    </template>
+    <Empty v-else icon="site" :title="T.sites.empty" :desc="T.sites.emptyDesc">
+      <button class="btn" @click="openCert()">{{ T.sites.emptyCert }}</button>
+    </Empty>
+    <button class="mfab" type="button" :aria-label="T.sites.add" @click="openSite()"><Icon name="plus" /></button>
+    <ActionSheet :open="actOpen" :icon="actSite?.kind === 'dir' ? 'static' : 'proxy'" :title="actSite ? siteAddr(actSite) : ''" :tiles="tiles" :rows="acts" @close="actOpen = false">
+      <template v-if="actSite" #sub>
+        <Status :dot="siteStatus(actSite).dot" :text="siteStatus(actSite).text" /><template v-if="actSite.name"> · {{ actSite.name }}</template> · {{ target(actSite) }}
+      </template>
+    </ActionSheet>
+  </section>
+  <section v-else class="page">
     <template v-if="data.sites.length">
       <div class="bar">
         <button class="btn" @click="openSite()"><Icon name="plus" />{{ T.sites.add }}</button>
@@ -77,7 +157,7 @@ async function toggle(s: Site, v: boolean) {
               </td>
               <td class="to">
                 <div class="tw">
-                  <Icon :name="s.kind === 'proxy' ? 'proxy' : 'folder'" class="ti" />
+                  <Icon :name="s.kind === 'proxy' ? 'proxy' : 'static'" class="ti" />
                   <div class="tx">
                     <span class="mono">{{ s.kind === 'proxy' ? s.upstream : s.dir }}</span>
                     <span class="sub">{{ s.kind === 'proxy' ? T.sites.proxy : T.sites.dir }}</span>
@@ -158,6 +238,48 @@ async function toggle(s: Site, v: boolean) {
 }
 .en {
   text-align: right;
+}
+/* —— 手机卡片 —— */
+.sc {
+  cursor: pointer;
+}
+.ms .warn {
+  color: var(--warning);
+}
+.ms .error {
+  color: var(--danger);
+}
+.route {
+  padding: 12px 0 2px;
+  min-width: 0;
+}
+.u1 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-0);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.u2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--text-1);
+  min-width: 0;
+}
+.u2 .icon {
+  color: var(--text-3);
+}
+.u2 span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sc.off > * {
+  opacity: 0.5;
 }
 /* 停用的行只淡化内容，不淡化单元格本身，否则悬停背景会深浅不一 */
 tr.off td:not(.en) > * {

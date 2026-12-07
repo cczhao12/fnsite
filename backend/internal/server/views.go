@@ -69,7 +69,8 @@ type certView struct {
 	ID           string     `json:"id"`
 	Source       string     `json:"source"`
 	Names        []string   `json:"names"`
-	State        string     `json:"state"` // ok pending failed expiring expired
+	State        string     `json:"state"`                // ok pending failed expiring expired
+	NotBefore    *time.Time `json:"not_before,omitempty"` // 和 not_after 来自同一张证书，界面画有效期进度
 	NotAfter     *time.Time `json:"not_after,omitempty"`
 	Issuer       string     `json:"issuer,omitempty"`
 	CredentialID string     `json:"credential_id,omitempty"`
@@ -111,7 +112,7 @@ func (s *Server) snapshot(st *model.State) *snapshot {
 		if c.Source == model.SourceUpload {
 			if len(files) > 0 {
 				leaf := files[0].Leaf
-				v.NotAfter = &leaf.NotAfter
+				v.NotBefore, v.NotAfter = &leaf.NotBefore, &leaf.NotAfter
 				if len(leaf.Issuer.Organization) > 0 {
 					v.Issuer = leaf.Issuer.Organization[0]
 				} else {
@@ -130,12 +131,12 @@ func (s *Server) snapshot(st *model.State) *snapshot {
 		}
 		var pending, failed bool
 		var since time.Time
-		var minNotAfter time.Time
+		var minNotAfter, minNotBefore time.Time
 		for _, n := range c.Names {
 			ts := s.track.get(n)
 			if f, ok := have[n]; ok {
 				if minNotAfter.IsZero() || f.Leaf.NotAfter.Before(minNotAfter) {
-					minNotAfter = f.Leaf.NotAfter
+					minNotAfter, minNotBefore = f.Leaf.NotAfter, f.Leaf.NotBefore
 				}
 				continue
 			}
@@ -162,7 +163,7 @@ func (s *Server) snapshot(st *model.State) *snapshot {
 			}
 			v.Progress = &progress{Step: step, Since: since}
 		default:
-			v.NotAfter = &minNotAfter
+			v.NotBefore, v.NotAfter = &minNotBefore, &minNotAfter
 			v.State = expiryState(minNotAfter, now, false)
 		}
 		sn.certs[c.ID] = v

@@ -32,7 +32,6 @@ type Server struct {
 	engine  *engine.Engine
 	version string
 	built   string // 构建时间（UTC，RFC 3339），可能为空
-	started time.Time
 	logs    *eventLog
 	track   tracker
 
@@ -56,7 +55,7 @@ func New(p platform.Platform, st *store.Store, eng *engine.Engine, version, buil
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{p: p, store: st, engine: eng, version: version, built: built, started: time.Now(), state: state, logs: newEventLog(st.Path("events.jsonl"))}
+	s := &Server{p: p, store: st, engine: eng, version: version, built: built, state: state, logs: newEventLog(st.Path("events.jsonl"))}
 	if usedBackup {
 		s.logs.add(lvWarn, catService, "state.json 读取失败，已改用 state.json.bak")
 	}

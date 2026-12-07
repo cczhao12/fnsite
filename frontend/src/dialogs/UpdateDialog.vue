@@ -37,7 +37,7 @@ function download() {
     </section>
     <template #footer>
       <span class="hint">{{ A.installHint }}</span>
-      <button class="btn" @click="update.dialog = false">{{ T.common.close }}</button>
+      <button class="btn cancel" @click="update.dialog = false">{{ T.common.close }}</button>
       <button class="btn pri" @click="download">{{ latest?.download ? A.download : A.viewRelease }}</button>
     </template>
   </Modal>
