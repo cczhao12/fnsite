@@ -134,6 +134,7 @@ export interface VersionInfo {
   version: string
   built?: string
   arch?: string // Go 的 GOARCH：amd64、arm64
+  channel?: string // 发布渠道：商店版为 store，由商店负责更新
 }
 
 export interface ServiceStatus {

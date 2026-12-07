@@ -60,7 +60,8 @@ export async function fetchReleases(): Promise<Release[]> {
 /** new：有新版本，pending 是比当前新的各个版本（新的在前），pending[0] 是最新版。 */
 export type CheckState = { s: 'idle' | 'checking' | 'latest' | 'failed'; err?: string } | { s: 'new'; pending: Release[] }
 
-export const update = reactive<{ check: CheckState; dialog: boolean }>({ check: { s: 'idle' }, dialog: false })
+// store：商店版，由商店负责更新，不查 GitHub，也不显示检查更新
+export const update = reactive<{ check: CheckState; dialog: boolean; store: boolean }>({ check: { s: 'idle' }, dialog: false, store: false })
 
 const DAY = 24 * 3600 * 1000
 const cacheKey = () => `sitestation.releases.${platform}`
@@ -76,7 +77,7 @@ function judge(list: Release[], current: string): CheckState {
   * force=false（打开界面时）一天最多查一次，查不到就不提示；force=true（“关于”页）一定重新查，失败显示原因。
  */
 export async function checkUpdate(current: string, force: boolean): Promise<void> {
-  if (update.check.s === 'checking') return
+  if (update.store || update.check.s === 'checking') return
   if (!force) {
     try {
       const c = JSON.parse(localStorage.getItem(cacheKey()) ?? 'null') as { at: number; list: Release[] } | null

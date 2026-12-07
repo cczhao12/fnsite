@@ -50,7 +50,7 @@ const links: { label: string; url: string; icon: IconName }[] = [
               </div>
 
               <!-- 只有一行，结果变化时高度不变 -->
-              <div class="chk">
+              <div v-if="!update.store" class="chk">
                 <span v-if="update.check.s === 'checking'" class="st">{{ A.checking }}</span>
                 <template v-else>
                   <button v-if="update.check.s === 'new'" class="badge" @click="update.dialog = true">{{ A.newVersion(update.check.pending[0].version) }}</button>

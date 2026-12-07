@@ -1,0 +1,95 @@
+name: store
+
+# 只在 Gitea 上运行（GitHub 只读 .github/workflows）：推 v* tag 时打商店版 fpk。
+# 和 GitHub 发布的是同一个应用（应用 ID sitestation），区别只在商店版是签名包。
+# 商店只收签名包：仓库 Secrets 里必须有 FNPACK_KEY（私钥）和 FNPACK_CERT（证书），没有就失败。
+# 签名包发到 Gitea 的 Release，下载后到飞牛开发者中心上传。arm 是交叉编译，没有在 arm 上运行过。
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  GO_VERSION: '1.27.1'
+  NODE_VERSION: '24.9.0'
+  FNPACK_VERSION: '1.3.3'
+  FNPACK_SHA256: '1464d6aa9b995ebecb263c5ec60f0f4a7cbf45e0ce887836755fd65abd647d1e'
+
+jobs:
+  store:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # 生成更新日志要用到完整提交历史和 tag
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: 下载 fnpack
+        run: |
+          curl -fsSL -o /usr/local/bin/fnpack "https://static2.fnnas.com/fnpack/fnpack-${FNPACK_VERSION}-linux-amd64"
+          echo "${FNPACK_SHA256}  /usr/local/bin/fnpack" | sha256sum -c -
+          chmod +x /usr/local/bin/fnpack
+      - name: 编译
+        env:
+          CHANNEL: store
+        run: |
+          bash scripts/build.sh web
+          for arch in amd64 arm64; do
+            bash scripts/build.sh backend "${GITHUB_REF_NAME#v}" "${arch}"
+          done
+          build/bin/sitestation-linux-amd64 --version
+      - name: 打包并签名
+        env:
+          FNPACK_KEY_PEM: ${{ secrets.FNPACK_KEY }}
+          FNPACK_CERT_PEM: ${{ secrets.FNPACK_CERT }}
+        run: |
+          if [ -z "${FNPACK_KEY_PEM}" ] || [ -z "${FNPACK_CERT_PEM}" ]; then
+            echo "缺少 FNPACK_KEY 或 FNPACK_CERT，商店只收签名包" >&2
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "${FNPACK_KEY_PEM}" > "${RUNNER_TEMP}/developer.key"
+          printf '%s\n' "${FNPACK_CERT_PEM}" > "${RUNNER_TEMP}/developer.crt"
+          export FNPACK_KEY="${RUNNER_TEMP}/developer.key" FNPACK_CERT="${RUNNER_TEMP}/developer.crt"
+          # 更新日志写进安装包，应用中心显示
+          bash scripts/release-notes.sh "${GITHUB_REF_NAME}" > "${RUNNER_TEMP}/notes.md"
+          export CHANGELOG_FILE="${RUNNER_TEMP}/notes.md"
+          status=0
+          for arch in amd64 arm64; do
+            bash scripts/build.sh package "${GITHUB_REF_NAME#v}" "${arch}" || status=1
+          done
+          rm -f "${RUNNER_TEMP}/developer.key" "${RUNNER_TEMP}/developer.crt"
+          [ "${status}" = 0 ] || exit 1
+          # fnpack 签名后包里有 META-INF/signature.json；没有就说明没签上
+          for f in build/sitestation_*.fpk; do
+            tar -tzf "${f}" | grep -q 'META-INF/signature\.json$' || { echo "${f} 没有签名" >&2; exit 1; }
+          done
+          ls -l build/*.fpk
+      - name: 发布到 Gitea Release
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+        run: |
+          auth=(-H "Authorization: token ${TOKEN}")
+          # 重新运行时 Release 已存在：沿用它，同名附件先删再传
+          id=$(curl -fsS "${auth[@]}" "${API}/releases/tags/${GITHUB_REF_NAME}" | jq -r .id || true)
+          if [ -z "${id}" ] || [ "${id}" = null ]; then
+            { echo "商店版（签名包）。"; echo; cat "${RUNNER_TEMP}/notes.md"; } > "${RUNNER_TEMP}/body.md"
+            id=$(jq -n --arg tag "${GITHUB_REF_NAME}" --rawfile body "${RUNNER_TEMP}/body.md" \
+                   '{tag_name: $tag, name: $tag, body: $body}' |
+                 curl -fsS "${auth[@]}" -H "Content-Type: application/json" -d @- "${API}/releases" | jq -r .id)
+          fi
+          for f in build/sitestation_*.fpk; do
+            name=$(basename "${f}")
+            old=$(curl -fsS "${auth[@]}" "${API}/releases/${id}/assets" | jq -r --arg n "${name}" '.[] | select(.name == $n) | .id')
+            [ -n "${old}" ] && curl -fsS -X DELETE "${auth[@]}" "${API}/releases/${id}/assets/${old}"
+            curl -fsS "${auth[@]}" -F "attachment=@${f}" "${API}/releases/${id}/assets?name=${name}" > /dev/null
+            echo "已上传 ${name}"
+          done

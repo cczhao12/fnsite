@@ -30,6 +30,7 @@ jobs:
           name: webui
           path: backend/internal/webui/dist/
           if-no-files-found: error
+          retention-days: 1
 
   backend:
     needs: web
@@ -60,6 +61,7 @@ jobs:
           name: bin-${{ matrix.arch }}
           path: build/bin/
           if-no-files-found: error
+          retention-days: 1
 
   package:
     needs: backend

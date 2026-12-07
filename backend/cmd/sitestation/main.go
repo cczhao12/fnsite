@@ -17,9 +17,11 @@ import (
 )
 
 // 构建时用 -ldflags -X 注入；buildTime 为 UTC RFC 3339，go run 时为空。
+// channel 是发布渠道：商店版为 store，由商店负责更新；其他为空。
 var (
 	version   = "dev"
 	buildTime = ""
+	channel   = ""
 )
 
 func main() {
@@ -51,7 +53,7 @@ func run(p *fnos.FnOS) error {
 	if err != nil {
 		return fmt.Errorf("准备 Caddy 运行环境失败：%w", err)
 	}
-	srv, err := server.New(p, st, eng, version, buildTime)
+	srv, err := server.New(p, st, eng, version, buildTime, channel)
 	if err != nil {
 		return err
 	}

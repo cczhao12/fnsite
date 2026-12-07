@@ -32,6 +32,7 @@ type Server struct {
 	engine  *engine.Engine
 	version string
 	built   string // 构建时间（UTC，RFC 3339），可能为空
+	channel string // 发布渠道：商店版为 "store"，其他为空
 	logs    *eventLog
 	track   tracker
 
@@ -50,12 +51,12 @@ type Server struct {
 }
 
 // New 加载失败不阻止管理界面启动，错误写日志。
-func New(p platform.Platform, st *store.Store, eng *engine.Engine, version, built string) (*Server, error) {
+func New(p platform.Platform, st *store.Store, eng *engine.Engine, version, built, channel string) (*Server, error) {
 	state, usedBackup, err := st.LoadState()
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{p: p, store: st, engine: eng, version: version, built: built, state: state, logs: newEventLog(st.Path("events.jsonl"))}
+	s := &Server{p: p, store: st, engine: eng, version: version, built: built, channel: channel, state: state, logs: newEventLog(st.Path("events.jsonl"))}
 	if usedBackup {
 		s.logs.add(lvWarn, catService, "state.json 读取失败，已改用 state.json.bak")
 	}

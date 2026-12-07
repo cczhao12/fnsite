@@ -34,11 +34,7 @@ func callOpenAPI(req string, data, out any) error {
 	if token == "" {
 		return errors.New("缺少 TRIM_API_TOKEN")
 	}
-	name := os.Getenv("TRIM_APPNAME")
-	if name == "" {
-		name = appName
-	}
-	body, err := json.Marshal(map[string]any{"req": req, "appName": name, "data": data})
+	body, err := json.Marshal(map[string]any{"req": req, "appName": os.Getenv("TRIM_APPNAME"), "data": data})
 	if err != nil {
 		return err
 	}

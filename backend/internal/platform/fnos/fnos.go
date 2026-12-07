@@ -14,13 +14,13 @@ import (
 )
 
 const (
-	appName    = "sitestation"
 	socketName = "app.sock"
 	// gatewayUID 是统一网关（trim_http_cgi）连接 socket 时的 uid，实测为 root。
 	gatewayUID = 0
 )
 
 type FnOS struct {
+	appName  string
 	appDest  string
 	dataDir  string
 	logFile  string
@@ -29,6 +29,8 @@ type FnOS struct {
 
 func New() (*FnOS, error) {
 	f := &FnOS{
+		// manifest 的 appname；网关前缀按 /app/{appname} 注册（app/ui/config 的 gatewayPrefix）
+		appName: os.Getenv("TRIM_APPNAME"),
 		appDest: os.Getenv("TRIM_APPDEST"),
 		dataDir: os.Getenv("TRIM_PKGVAR"),
 		logFile: os.Getenv("TRIM_TEMP_LOGFILE"),
@@ -36,15 +38,15 @@ func New() (*FnOS, error) {
 		// 声明了多个共享目录时以冒号分隔，我们只声明了一个
 		shareDir: strings.Split(os.Getenv("TRIM_DATA_SHARE_PATHS"), ":")[0],
 	}
-	if f.appDest == "" || f.dataDir == "" {
-		return nil, errors.New("缺少 TRIM_APPDEST 或 TRIM_PKGVAR，需要由 fnOS 应用中心启动")
+	if f.appName == "" || f.appDest == "" || f.dataDir == "" {
+		return nil, errors.New("缺少 TRIM_APPNAME、TRIM_APPDEST 或 TRIM_PKGVAR，需要由 fnOS 应用中心启动")
 	}
 	return f, nil
 }
 
 func (f *FnOS) DataDir() string  { return f.dataDir }
 func (f *FnOS) ShareDir() string { return f.shareDir }
-func (f *FnOS) BasePath() string { return "/app/" + appName }
+func (f *FnOS) BasePath() string { return "/app/" + f.appName }
 
 // Listen：网关链路是 nginx(www-data) → trim_http_cgi(root) → app.sock，实测对端 uid 0。
 // socket 权限放开让网关能连，访问控制靠只接受 root 对端；root 本可直接读应用数据，放行不降低安全性。

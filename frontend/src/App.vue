@@ -24,6 +24,7 @@ onMounted(() => {
     .version()
     .then((v) => {
       setArch(v.arch)
+      update.store = v.channel === 'store'
       checkUpdate(v.version, false)
     })
     .catch(() => {})

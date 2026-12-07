@@ -10,6 +10,7 @@
 #   FNPACK         fnpack 可执行文件路径，默认用 PATH 里的 fnpack
 #   FNPACK_KEY     开发者私钥文件；和 FNPACK_CERT 都设置时签名，否则加 --nosign（仅供调试）
 #   FNPACK_CERT    开发者证书文件
+#   CHANNEL        发布渠道，商店版设为 store（应用里不检查 GitHub 上的新版本，由商店负责更新）；默认为空
 #   CHANGELOG_FILE 更新日志（release-notes.sh 的输出），写进 manifest 的 changelog，应用中心显示
 set -euo pipefail
 
@@ -42,7 +43,7 @@ build_backend() {
     # nobadger/nomysql/nopgx：去掉 Caddy 内置 CA（smallstep）用不到的数据库驱动，约减 6MB
     (cd "${ROOT}/backend" && CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" \
         go build -tags nobadger,nomysql,nopgx -trimpath \
-        -ldflags "-s -w -X main.version=${version} -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        -ldflags "-s -w -X main.version=${version} -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ) -X main.channel=${CHANNEL:-}" \
         -o "${BUILD}/bin/sitestation-linux-${arch}" ./cmd/sitestation)
 }
 

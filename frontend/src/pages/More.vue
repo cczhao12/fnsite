@@ -112,7 +112,7 @@ const links: { label: string; url: string; icon: IconName }[] = [
           <div v-if="built" class="ms">{{ A.built(built) }}</div>
         </div>
       </div>
-      <div class="li" @click="onUpdate">
+      <div v-if="!update.store" class="li" @click="onUpdate">
         <span>{{ A.checkUpdate }}</span>
         <span class="v" :class="{ new: update.check.s === 'new' }">{{ upText }}</span>
         <Icon name="right" />
