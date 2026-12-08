@@ -356,9 +356,6 @@ scripts/build.sh all 0.0.1          # 构建前端、程序，并打包到 build
 
 - `fpk/` 是安装包模板（manifest、启停脚本、图标等）。
 - fnpack 1.3.3 的 Windows 版打包会失败（`sync ... Access is denied`），在 Windows 上请用 WSL 运行 Linux 版。
-- 设置 `FNPACK_KEY`、`FNPACK_CERT`（开发者私钥和证书文件）时签名，否则生成未签名的包。
-
-发布：推 `v<x>.<y>.<z>` 格式的 tag，GitHub Actions 构建 x86 和 arm 的 `.fpk` 并发布到 Release，更新日志由 `scripts/release-notes.sh` 根据提交记录生成。
 
 ## 🤝 二次开发
 

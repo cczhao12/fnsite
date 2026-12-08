@@ -1,8 +1,5 @@
 name: release
 
-# 推 v* tag 时构建 x86 和 arm 的 fpk，并发布到 GitHub Release。
-# arm 没有 fnOS 真机实测，只在 arm 运行器上确认程序能启动。
-# tag 必须是 fnOS 认可的版本格式：v<x>.<y>.<z> 或 v<x>.<y>.<z>-<r>（都是整数）。
 on:
   push:
     tags: ['v*']
@@ -53,6 +50,8 @@ jobs:
           name: webui
           path: backend/internal/webui/dist/
       - name: 编译
+        env:
+          CHANNEL: store
         run: bash scripts/build.sh backend "${GITHUB_REF_NAME#v}" ${{ matrix.arch }}
       - name: 在原生架构上跑一下
         run: build/bin/sitestation-linux-${{ matrix.arch }} --version
@@ -85,12 +84,10 @@ jobs:
           FNPACK_KEY_PEM: ${{ secrets.FNPACK_KEY }}
           FNPACK_CERT_PEM: ${{ secrets.FNPACK_CERT }}
         run: |
-          if [ -n "${FNPACK_KEY_PEM}" ] && [ -n "${FNPACK_CERT_PEM}" ]; then
-            umask 077
-            printf '%s\n' "${FNPACK_KEY_PEM}" > "${RUNNER_TEMP}/developer.key"
-            printf '%s\n' "${FNPACK_CERT_PEM}" > "${RUNNER_TEMP}/developer.crt"
-            export FNPACK_KEY="${RUNNER_TEMP}/developer.key" FNPACK_CERT="${RUNNER_TEMP}/developer.crt"
-          fi
+          umask 077
+          printf '%s\n' "${FNPACK_KEY_PEM}" > "${RUNNER_TEMP}/developer.key"
+          printf '%s\n' "${FNPACK_CERT_PEM}" > "${RUNNER_TEMP}/developer.crt"
+          export FNPACK_KEY="${RUNNER_TEMP}/developer.key" FNPACK_CERT="${RUNNER_TEMP}/developer.crt"
           # 更新日志写进安装包（应用中心显示），也用作 Release 说明
           bash scripts/release-notes.sh "${GITHUB_REF_NAME}" > "${RUNNER_TEMP}/notes.md"
           export CHANGELOG_FILE="${RUNNER_TEMP}/notes.md"
@@ -102,6 +99,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          prerelease=()
-          case "${GITHUB_REF_NAME}" in v0.*) prerelease=(--prerelease) ;; esac
-          gh release create "${GITHUB_REF_NAME}" build/*.fpk --title "${GITHUB_REF_NAME}" --notes-file "${RUNNER_TEMP}/notes.md" "${prerelease[@]}"
+          { echo "> [!NOTE]"; echo "> 「站点管理」已经上架飞牛应用中心，可以直接搜索安装"; echo; cat "${RUNNER_TEMP}/notes.md"; } > "${RUNNER_TEMP}/body.md"
+          gh release create "${GITHUB_REF_NAME}" build/*.fpk --title "${GITHUB_REF_NAME}" --notes-file "${RUNNER_TEMP}/body.md" --prerelease
