@@ -7,14 +7,17 @@
 给 fnOS 用的证书和站点管理：DNS 验证申请泛域名证书，反向代理，静态目录。<br>
 从 fnOS 桌面直接打开，不单独登录，不用 Docker。
 
-[![版本](https://img.shields.io/github/v/release/mrxxaxx/sitestation?include_prereleases&label=%E7%89%88%E6%9C%AC&color=1677ff)](https://github.com/mrxxaxx/sitestation/releases)
+[![安装](https://img.shields.io/badge/%E5%AE%89%E8%A3%85-fnOS%20%E5%BA%94%E7%94%A8%E4%B8%AD%E5%BF%83-1677ff)](#-安装和升级)
 [![许可证](https://img.shields.io/github/license/mrxxaxx/sitestation?label=%E8%AE%B8%E5%8F%AF%E8%AF%81&color=1677ff)](LICENSE)
 ![平台](https://img.shields.io/badge/fnOS-x86%20%7C%20arm%20%C2%B7%201.2.0401%2B-1677ff)
 [![基于 Caddy](https://img.shields.io/badge/%E5%9F%BA%E4%BA%8E-Caddy-1677ff)](https://caddyserver.com/)
 
-[下载](https://github.com/mrxxaxx/sitestation/releases) · [快速开始](#-快速开始) · [常见问题](#-常见问题) · [问题反馈](https://github.com/mrxxaxx/sitestation/issues)
+[安装](#-安装和升级) · [快速开始](#-快速开始) · [常见问题](#-常见问题) · [问题反馈](https://github.com/mrxxaxx/sitestation/issues)
 
 </div>
+
+> [!NOTE]
+> 「站点管理」已经上架飞牛应用中心，可以直接搜索安装
 
 ![概览（左亮色、右暗色，跟随 fnOS 主题）](screenshots/home-split.png)
 
@@ -72,7 +75,6 @@ DNS 验证向 Let's Encrypt 申请，自动续期；支持阿里云、腾讯云�
 - 没有自己的账号密码：谁能使用由 fnOS 的“应用访问权限”决定，默认只有管理员。
 - 常驻进程不以 root 运行，只保留监听 80 / 443 所需的权限。
 - 首页显示服务状态和需要处理的事项，日志页记录操作和证书事件。
-- 手动安装的版本打开界面时检查新版本，有更新时在“关于”旁提示；商店安装的版本由应用中心负责更新。
 
 ## 🚫 不能做什么
 
@@ -268,16 +270,9 @@ DNS 验证向 Let's Encrypt 申请，自动续期；支持阿里云、腾讯云�
 
 ## 📦 安装和升级
 
-**从应用商店安装**：在 fnOS 应用中心搜索“站点管理”，安装和升级都在应用中心完成。
+在 fnOS 应用中心搜索“站点管理”，安装和升级都在应用中心完成，升级时站点、证书和凭据都会保留。
 
-**手动安装**：
-
-1. 从 [Releases](https://github.com/mrxxaxx/sitestation/releases) 下载对应架构的安装包：x86 设备用 `sitestation_<版本>_x86.fpk`，arm 设备用 `sitestation_<版本>_arm.fpk`。
-2. 在 fnOS 应用中心选择“手动安装”，上传这个文件。
-
-升级也是同样的步骤，站点、证书和凭据都会保留。
-
-**关于手动安装时的“未经验证”提示**：Releases 里的安装包没有签名，手动安装时应用中心会提示“未经验证应用”，需要你同意后才会安装；商店里的版本经过飞牛审核。应用不收集任何数据，联网只有这几处：申请和续期证书时访问 Let's Encrypt 和你配置的 DNS 服务商；检查 DNS 验证记录时查询公网 DNS；手动安装的版本打开界面时由浏览器查询本项目的 GitHub Release 检查更新。代码完全开源，安装前请自行评估风险。
+应用不收集任何数据，联网只有这几处：申请和续期证书时访问 Let's Encrypt 和你配置的 DNS 服务商；检查 DNS 验证记录时查询公网 DNS。代码完全开源。
 
 arm 版本没有在 fnOS 真机上测试过，只确认了程序能在 arm 上启动，遇到问题欢迎反馈。最低 fnOS 版本 1.2.0401（x86 已实测 1.2.1011、1.2.1102）。
 
