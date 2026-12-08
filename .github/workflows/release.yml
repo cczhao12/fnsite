@@ -99,5 +99,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          { echo "> [!NOTE]"; echo "> 「站点管理」已上架飞牛应用中心。新版本要经过商店审核才会上线，建议等应用中心推送更新，不要手动安装。"; echo; cat "${RUNNER_TEMP}/notes.md"; } > "${RUNNER_TEMP}/body.md"
+          { echo "> [!NOTE]"; echo "> 「站点管理」已上架飞牛应用中心。新版本要经过商店审核才会上线，建议等应用中心推送更新，不要手动安装。为了和应用中心的版本保持连续，这里的安装包可能随时替换。"; echo; cat "${RUNNER_TEMP}/notes.md"; } > "${RUNNER_TEMP}/body.md"
           gh release create "${GITHUB_REF_NAME}" build/*.fpk --title "${GITHUB_REF_NAME}" --notes-file "${RUNNER_TEMP}/body.md" --prerelease
