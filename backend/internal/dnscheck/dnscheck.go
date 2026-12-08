@@ -2,7 +2,8 @@
 //
 // certmagic 在指定了检查用的 DNS 时只问这些递归 DNS，它们会缓存“记录不存在”（否定缓存，常见 30 分钟），
 // 记录刚加上就去查的话，之后半小时都查不到。所以把 certmagic 自己的检查关掉（propagation_timeout = -1），
-// 由这里检查：用配置的公网 DNS 找出权威服务器（不受内网 DNS 劫持影响），再直接问权威服务器。
+// 由这里检查：用配置的公网 DNS 找出权威服务器（不受内网 DNS 劫持影响），再直接用 TCP 问权威服务器
+// （发往 53 端口的 UDP 查询可能命中路由器等设备的 DNS 缓存）。
 package dnscheck
 
 import (
@@ -195,13 +196,23 @@ func query(ctx context.Context, name string, qtype uint16, servers []string, rec
 	m.SetQuestion(dns.Fqdn(name), qtype)
 	m.RecursionDesired = recursive
 	m.SetEdns0(4096, false)
+	// 问递归 DNS 先用 UDP，回答被截断再用 TCP。问权威服务器先用 TCP：局域网发往 53 端口的 UDP 查询可能命中路由器等设备的
+	// DNS 缓存（回答没有权威标记 aa），记录刚加上时会缓存成“不存在”；TCP 查询一般不经过这类缓存（已实测）。
+	// TCP 连不上（有的网络封了 TCP 53）才退回 UDP。
+	protos := []string{"udp", "tcp"}
+	if !recursive {
+		protos = []string{"tcp", "udp"}
+	}
 	var last error
 	for _, s := range servers {
-		for _, proto := range []string{"udp", "tcp"} {
+		for i, proto := range protos {
 			cl := &dns.Client{Net: proto, Timeout: queryTimeout}
 			r, _, err := cl.ExchangeContext(ctx, m, s)
 			if err != nil {
 				last = err
+				if !recursive && i == 0 {
+					continue
+				}
 				break
 			}
 			if r.Truncated && proto == "udp" {
