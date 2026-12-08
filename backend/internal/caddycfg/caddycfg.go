@@ -274,7 +274,7 @@ func buildServers(st *model.State, all []Issued, browseTpl string, mt *mtls) (ma
 			var fps []string
 			clientAuth, fps = mt.forSite(s.ID)
 			// 握手时的校验按 SNI 生效；用别的域名握手、Host 写这个站点就能绕过，所以路由再按客户端证书指纹核对一次。
-			// 用 IP 访问时没有 SNI，不能用 strict_sni_host。不匹配回 421，浏览器会重新建立连接（例如 HTTP/2 连接复用时）。
+			// 用 IP 访问时没有 SNI，不能用 strict_sni_host（server 上显式关掉）。不匹配回 421，浏览器会重新建立连接（例如 HTTP/2 连接复用时）。
 			if len(fps) > 0 {
 				routes[k] = append(routes[k], map[string]any{
 					"match":    []any{map[string]any{"host": []string{s.Host}, "vars": map[string]any{"{http.request.tls.client.fingerprint}": fps}}},
@@ -339,6 +339,8 @@ func buildServers(st *model.State, all []Issued, browseTpl string, mt *mtls) (ma
 		}
 		if k.proto == model.ProtoHTTPS {
 			srv["tls_connection_policies"] = append(tlsPolicies[k], map[string]any{})
+			// 有客户端认证时 Caddy 会自动打开它，用 IP 访问（没有 SNI）就会 421；防绕过由上面按指纹核对的路由负责。
+			srv["strict_sni_host"] = false
 			// 非 443 端口：在同一端口识别明文 http:// 并 308 跳到 https://，必须放在 tls 前面；按端口生效。
 			if samePort[k.port] {
 				srv["listener_wrappers"] = []any{map[string]any{"wrapper": "http_redirect"}, map[string]any{"wrapper": "tls"}}
