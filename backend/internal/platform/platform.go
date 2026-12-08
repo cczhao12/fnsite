@@ -19,7 +19,7 @@ type Platform interface {
 	BasePath() string
 	// Listen 的实现方负责限制谁能连接。
 	Listen() (net.Listener, error)
-	// Identify 拿不到可信身份时返回错误；谁能用由平台决定，内核只用身份记日志。
+	// Identify 拿不到可信身份时返回错误；内核用身份拒绝非管理员，并记日志。
 	Identify(r *http.Request) (User, error)
 	ReportStartupError(err error)
 	// CheckDir 检查平台专有目录（例如应用数据目录），通用系统目录由内核检查。

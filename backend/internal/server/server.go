@@ -325,12 +325,17 @@ func userOf(r *http.Request) platform.User {
 	return u
 }
 
-// guard：所有请求必须有平台给出的用户身份；修改类请求还要通过同源检查。
+// guard：所有请求必须有平台给出的用户身份，而且是管理员；修改类请求还要通过同源检查。
+// 只给管理员用：能用站点管理就能代理任意服务、看 DNS 密钥、导出私钥，不做多用户（见设计文档 7.2）。
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, err := s.p.Identify(r)
 		if err != nil {
 			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		if !u.Admin {
+			http.Error(w, "只有管理员可以使用站点管理", http.StatusForbidden)
 			return
 		}
 		switch r.Method {

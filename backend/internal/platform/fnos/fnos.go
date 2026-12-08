@@ -66,7 +66,7 @@ func (f *FnOS) Listen() (net.Listener, error) {
 	return &peerFilter{Listener: ln, allowUID: gatewayUID}, nil
 }
 
-// Identify：X-Trim-* 头由网关覆盖、伪造不了，且已过应用访问权限检查；缺头说明没经过网关，拒绝。
+// Identify：X-Trim-*（含是否管理员的 X-Trim-Isadmin）由网关注入并覆盖客户端带的同名头，伪造不了；缺头说明没经过网关，拒绝。
 func (f *FnOS) Identify(r *http.Request) (platform.User, error) {
 	u := platform.User{
 		ID:    r.Header.Get("X-Trim-Userid"),
