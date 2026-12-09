@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -254,7 +255,7 @@ func (sn *snapshot) siteView(st *model.State, site model.Site) siteView {
 	}
 	code := "no_cert"
 	for _, want := range []string{"pending", "failed", "expired"} {
-		if contains(states, want) {
+		if slices.Contains(states, want) {
 			code = map[string]string{"pending": "cert_pending", "failed": "cert_failed", "expired": "cert_expired"}[want]
 			break
 		}
@@ -266,15 +267,6 @@ func (sn *snapshot) siteView(st *model.State, site model.Site) siteView {
 func coversHost(c model.Certificate, host string) bool {
 	for _, n := range c.Names {
 		if caddycfg.Covers(n, host) >= 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func contains(ss []string, s string) bool {
-	for _, x := range ss {
-		if x == s {
 			return true
 		}
 	}

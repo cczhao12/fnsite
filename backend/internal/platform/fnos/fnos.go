@@ -66,17 +66,37 @@ func (f *FnOS) Listen() (net.Listener, error) {
 	return &peerFilter{Listener: ln, allowUID: gatewayUID}, nil
 }
 
-// Identify：X-Trim-*（含是否管理员的 X-Trim-Isadmin）由网关注入并覆盖客户端带的同名头，伪造不了；缺头说明没经过网关，拒绝。
+// Identify：X-Trim-*（含是否管理员的 X-Trim-Isadmin）由网关注入并覆盖客户端带的同名头；缺头说明没经过网关，拒绝。
 func (f *FnOS) Identify(r *http.Request) (platform.User, error) {
+	// Isadmin 取不到或出现互相冲突的值时按非管理员处理，不因为多了一个值就放行
 	u := platform.User{
-		ID:    r.Header.Get("X-Trim-Userid"),
-		Name:  r.Header.Get("X-Trim-Username"),
-		Admin: r.Header.Get("X-Trim-Isadmin") == "true",
+		ID:    trimHeader(r.Header, "X-Trim-Userid"),
+		Name:  trimHeader(r.Header, "X-Trim-Username"),
+		Admin: trimHeader(r.Header, "X-Trim-Isadmin") == "true",
 	}
 	if u.ID == "" || u.Name == "" {
 		return platform.User{}, errors.New("请求缺少统一网关注入的用户信息")
 	}
 	return u, nil
+}
+
+// trimHeader 取同名头的值；出现多个不同的值时返回空。
+// 网关是"覆盖"客户端带的同名头，万一某些版本改成"追加"，客户端自己的 true 就会和网关的 false 并存，
+// 而 Header.Get 只取第一个——这里把冲突当成没有值，避免普通用户靠多带一个头变成管理员。
+func trimHeader(h http.Header, name string) string {
+	var v string
+	for _, line := range h.Values(name) {
+		for _, part := range strings.Split(line, ",") {
+			if part = strings.TrimSpace(part); part == "" {
+				continue
+			}
+			if v != "" && part != v {
+				return ""
+			}
+			v = part
+		}
+	}
+	return v
 }
 
 // ReportStartupError 写入 TRIM_TEMP_LOGFILE，fnOS 会把内容展示给用户。

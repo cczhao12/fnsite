@@ -1,11 +1,27 @@
 name: release
 
+# 推 v* tag：编译两个架构并创建 Release（原来就有的行为）。
+# 手动 Run workflow：只编译指定架构，产物作为 Actions artifact 上传，不碰 Release（用来出单个架构的测试包）。
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本号（不带 v，例如 0.1.0）
+        required: true
+      arch:
+        description: 目标架构
+        type: choice
+        options: [amd64, arm64, both]
+        default: amd64
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   GO_VERSION: '1.27.1'
@@ -14,6 +30,34 @@ env:
   FNPACK_SHA256: '1464d6aa9b995ebecb263c5ec60f0f4a7cbf45e0ce887836755fd65abd647d1e'
 
 jobs:
+  # 版本号、tag 和要编译的架构在这里算一次，后面所有 job 共用
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      matrix: ${{ steps.a.outputs.matrix }}
+      archs: ${{ steps.a.outputs.archs }}
+    steps:
+      - id: v
+        env:
+          RAW: ${{ inputs.version || github.ref_name }}
+        run: |
+          v="${RAW#v}"
+          echo "version=${v}" >> "${GITHUB_OUTPUT}"
+          echo "tag=v${v}" >> "${GITHUB_OUTPUT}"
+      - id: a
+        env:
+          WANT: ${{ inputs.arch || 'both' }}
+        run: |
+          case "${WANT}" in
+            amd64) m='[{"arch":"amd64","runner":"ubuntu-24.04"}]' ;;
+            arm64) m='[{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' ;;
+            *)     m='[{"arch":"amd64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' ;;
+          esac
+          echo "matrix=${m}" >> "${GITHUB_OUTPUT}"
+          echo "archs=$(echo "${m}" | grep -o '"arch":"[^"]*"' | cut -d'"' -f4 | tr '\n' ' ' | sed 's/ $//')" >> "${GITHUB_OUTPUT}"
+
   web:
     runs-on: ubuntu-24.04
     steps:
@@ -30,14 +74,11 @@ jobs:
           retention-days: 1
 
   backend:
-    needs: web
+    needs: [prepare, web]
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
+        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -52,7 +93,7 @@ jobs:
       - name: 编译
         env:
           CHANNEL: store
-        run: bash scripts/build.sh backend "${GITHUB_REF_NAME#v}" ${{ matrix.arch }}
+        run: bash scripts/build.sh backend "${{ needs.prepare.outputs.version }}" ${{ matrix.arch }}
       - name: 在原生架构上跑一下
         run: build/bin/sitestation-linux-${{ matrix.arch }} --version
       - uses: actions/upload-artifact@v7.0.2
@@ -63,7 +104,7 @@ jobs:
           retention-days: 1
 
   package:
-    needs: backend
+    needs: [prepare, backend]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7.0.1
@@ -83,21 +124,39 @@ jobs:
         env:
           FNPACK_KEY_PEM: ${{ secrets.FNPACK_KEY }}
           FNPACK_CERT_PEM: ${{ secrets.FNPACK_CERT }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           umask 077
-          printf '%s\n' "${FNPACK_KEY_PEM}" > "${RUNNER_TEMP}/developer.key"
-          printf '%s\n' "${FNPACK_CERT_PEM}" > "${RUNNER_TEMP}/developer.crt"
-          export FNPACK_KEY="${RUNNER_TEMP}/developer.key" FNPACK_CERT="${RUNNER_TEMP}/developer.crt"
-          # 更新日志写进安装包（应用中心显示），也用作 Release 说明
-          bash scripts/release-notes.sh "${GITHUB_REF_NAME}" > "${RUNNER_TEMP}/notes.md"
-          export CHANGELOG_FILE="${RUNNER_TEMP}/notes.md"
-          for arch in amd64 arm64; do
-            bash scripts/build.sh package "${GITHUB_REF_NAME#v}" "${arch}"
+          # 没有签名密钥就出未签名包（仅供自己测试），不要拿空文件去签名
+          if [ -n "${FNPACK_KEY_PEM}" ] && [ -n "${FNPACK_CERT_PEM}" ]; then
+            printf '%s\n' "${FNPACK_KEY_PEM}" > "${RUNNER_TEMP}/developer.key"
+            printf '%s\n' "${FNPACK_CERT_PEM}" > "${RUNNER_TEMP}/developer.crt"
+            export FNPACK_KEY="${RUNNER_TEMP}/developer.key" FNPACK_CERT="${RUNNER_TEMP}/developer.crt"
+          else
+            echo "提示：没有 FNPACK_KEY / FNPACK_CERT，生成未签名包" >&2
+          fi
+          # 更新日志写进安装包（应用中心显示），也用作 Release 说明；只有推 tag 时才有 tag 可对照
+          if [ "${{ github.event_name }}" = "push" ]; then
+            bash scripts/release-notes.sh "${TAG}" > "${RUNNER_TEMP}/notes.md"
+            export CHANGELOG_FILE="${RUNNER_TEMP}/notes.md"
+          fi
+          for arch in ${{ needs.prepare.outputs.archs }}; do
+            bash scripts/build.sh package "${{ needs.prepare.outputs.version }}" "${arch}"
           done
           rm -f "${RUNNER_TEMP}/developer.key" "${RUNNER_TEMP}/developer.crt"
+      - name: 上传安装包（手动触发时不发布）
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fpk-${{ needs.prepare.outputs.version }}
+          path: build/*.fpk
+          if-no-files-found: error
+          retention-days: 14
       - name: 发布
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           { echo "> [!NOTE]"; echo "> 「站点管理」已上架飞牛应用中心。新版本要经过商店审核才会上线，建议等应用中心推送更新，不要手动安装。为了和应用中心的版本保持连续，这里的安装包可能随时替换。"; echo; cat "${RUNNER_TEMP}/notes.md"; } > "${RUNNER_TEMP}/body.md"
-          gh release create "${GITHUB_REF_NAME}" build/*.fpk --title "${GITHUB_REF_NAME}" --notes-file "${RUNNER_TEMP}/body.md" --prerelease
+          gh release create "${TAG}" build/*.fpk --title "${TAG}" --notes-file "${RUNNER_TEMP}/body.md" --prerelease

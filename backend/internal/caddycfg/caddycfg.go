@@ -367,6 +367,8 @@ func siteHandler(s model.Site, browseTpl string) (map[string]any, error) {
 		}
 		// 流式响应立即转发（SSE、长轮询等）
 		h := map[string]any{"handler": "reverse_proxy", "upstreams": []any{map[string]any{"dial": u.Host}}, "flush_interval": -1}
+		// 不把网关身份头转给后端：这些头只在统一网关上可信，转发出去以后端为信任边界就等于给了伪造入口
+		h["headers"] = map[string]any{"request": map[string]any{"delete": []string{"X-Trim-Userid", "X-Trim-Username", "X-Trim-Isadmin"}}}
 		if u.Scheme == "https" {
 			// 内网服务大多是自签证书，不验证后端证书（和 nginx、群晖默认一致）
 			h["transport"] = map[string]any{"protocol": "http", "tls": map[string]any{"insecure_skip_verify": true}}
