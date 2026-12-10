@@ -42,7 +42,9 @@ wait_count() {
 }
 
 start_run() {
-  ( "${BIN}" run >>"${DATA}/lifecycle.log" 2>&1 ) &
+  # 注意：不要用 ( ... ) & 包一层——那样 $! 是子 shell 的 pid，TERM 打不到真正的 run，
+  # 测试会误判成「停止不彻底」（第一版就是这么翻车的）。
+  "${BIN}" run >>"${DATA}/lifecycle.log" 2>&1 &
   PIDFILE=$!
 }
 
