@@ -92,7 +92,11 @@ func usage() {
 // ---- 监督进程 ----
 //
 // core 与 admin 各自独立监督：一个挂掉只重启它自己，避免「管理面小故障把正在服务的站点一起拉停」。
-// 失败退避 1s→2s→…→60s，连续失败超过 3 次会打印一次排障提示；稳定运行 60s 后退避重置。
+// 失败退避 1s→2s→…→60s，稳定运行 60s 后重置；连续 3 次快速退出打印一次排障提示。
+//
+// 关键：不能用 cmd.Wait() 直接阻塞在循环里——那样 ctx 被取消（收到停止信号）时，
+// 监督进程会卡在 Wait 上，既发不出信号给子进程、又退不出来，父子互相死等。
+// 所以 Wait 放到 goroutine，循环用 select 同时等「子进程退出」与「ctx 结束」。
 func run(ctx context.Context) error {
 	self, err := os.Executable()
 	if err != nil {
@@ -116,44 +120,25 @@ func run(ctx context.Context) error {
 	defer lock.Release()
 
 	var wg sync.WaitGroup
-	var mu sync.Mutex
-	children := map[string]*os.Process{}
-
-	stopAll := func() {
-		mu.Lock()
-		defer mu.Unlock()
-		for name, p := range children {
-			if p != nil {
-				_ = p.Signal(syscall.SIGTERM)
-				_ = name
-			}
-		}
-	}
-
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		supervise(ctx, self, "core", children, &mu)
+		supervise(ctx, self, "core")
 	}()
+
 	// 让数据面先把端口绑上，再起控制面
 	select {
 	case <-ctx.Done():
-		stopAll()
 		wg.Wait()
 		return nil
 	case <-time.After(800 * time.Millisecond):
 	}
-	supervise(ctx, self, "admin", children, &mu)
-
-	stopAll()
-	// 给子进程 5 秒优雅退出，超时强杀
-	done := make(chan struct{})
-	go func() { time.Sleep(5 * time.Second); close(done) }()
+	supervise(ctx, self, "admin")
 	wg.Wait()
 	return nil
 }
 
-func supervise(ctx context.Context, self, name string, children map[string]*os.Process, mu *sync.Mutex) {
+func supervise(ctx context.Context, self, name string) {
 	backoff := time.Second
 	fails := 0
 	for {
@@ -172,16 +157,27 @@ func supervise(ctx context.Context, self, name string, children map[string]*os.P
 			backoff = nextBackoff(backoff)
 			continue
 		}
-		mu.Lock()
-		children[name] = cmd.Process
-		mu.Unlock()
 		fmt.Fprintf(os.Stderr, "[fnsite] 已启动 %s（pid %d）\n", name, cmd.Process.Pid)
 
-		waitErr := cmd.Wait()
+		waitCh := make(chan error, 1)
+		go func() { waitCh <- cmd.Wait() }()
 
-		mu.Lock()
-		children[name] = nil
-		mu.Unlock()
+		var waitErr error
+		select {
+		case waitErr = <-waitCh:
+			// 子进程自己退出了，走重启逻辑
+		case <-ctx.Done():
+			// 收到停止信号：先礼后兵，然后把 waitCh 收掉再返回
+			fmt.Fprintf(os.Stderr, "[fnsite] 收到停止信号，正在停止 %s（pid %d）\n", name, cmd.Process.Pid)
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			select {
+			case <-waitCh:
+			case <-time.After(5 * time.Second):
+				_ = cmd.Process.Kill()
+				<-waitCh
+			}
+			return
+		}
 
 		if ctx.Err() != nil {
 			return
