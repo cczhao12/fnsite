@@ -5,17 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"fnsite/internal/acme"
 	"fnsite/internal/model"
+	"fnsite/internal/netinfo"
 	"fnsite/internal/secret"
 )
 
@@ -676,94 +673,13 @@ func (s *Server) checkPortFree(st *model.State, port int, excludeSiteID string) 
 			return fmt.Errorf("端口 %d 已被站点 %s 使用", port, site.Host)
 		}
 	}
-	ln, err := net.Listen("tcp", ":"+strconv.Itoa(port))
-	if err != nil {
-		if owner := portOwner(port); owner != "" {
+	if err := netinfo.Probe(port); err != nil {
+		if owner := netinfo.PortOwner(port); owner != "" {
 			return fmt.Errorf("端口 %d 被 %s 占用", port, owner)
 		}
 		return fmt.Errorf("端口 %d 无法监听（可能被系统或其它程序占用）：%v", port, err)
 	}
-	ln.Close()
 	return nil
-}
-
-// portOwner 在 Linux 上用 /proc 反查监听该端口的进程名（拿不到就返回空）。
-func portOwner(port int) string {
-	if runtime.GOOS != "linux" {
-		return ""
-	}
-	inode, err := socketInode(port)
-	if err != nil || inode == "" {
-		return ""
-	}
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return ""
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		pid := e.Name()
-		fdDir := filepath.Join("/proc", pid, "fd")
-		fds, err := os.ReadDir(fdDir)
-		if err != nil {
-			continue
-		}
-		for _, fd := range fds {
-			link, err := os.Readlink(filepath.Join(fdDir, fd.Name()))
-			if err != nil || !strings.HasPrefix(link, "socket:[") {
-				continue
-			}
-			if strings.TrimSuffix(strings.TrimPrefix(link, "socket:["), "]") != inode {
-				continue
-			}
-			name := strings.TrimSpace(readTrimmed(filepath.Join("/proc", pid, "comm")))
-			if name == "" {
-				name = pid
-			}
-			return fmt.Sprintf("%s (pid %s)", name, pid)
-		}
-	}
-	return ""
-}
-
-func socketInode(port int) (string, error) {
-	for _, f := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		lines := strings.Split(string(b), "\n")
-		for _, line := range lines[1:] {
-			fields := strings.Fields(line)
-			if len(fields) < 10 {
-				continue
-			}
-			// fields[1] = local_address(hex:port)，状态 0A = LISTEN
-			parts := strings.Split(fields[1], ":")
-			if len(parts) != 2 {
-				continue
-			}
-			p, err := strconv.ParseInt(parts[1], 16, 32)
-			if err != nil || int(p) != port {
-				continue
-			}
-			if fields[3] != "0A" {
-				continue
-			}
-			return fields[9], nil
-		}
-	}
-	return "", errors.New("not found")
-}
-
-func readTrimmed(path string) string {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	return string(b)
 }
 
 // zipWriter 便于证书导出。

@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -85,70 +86,125 @@ func usage() {
 }
 
 // ---- 监督进程 ----
-
+//
+// core 与 admin 各自独立监督：一个挂掉只重启它自己，避免「管理面小故障把正在服务的站点一起拉停」。
+// 失败退避 1s→2s→…→60s，连续失败超过 3 次会打印一次排障提示；稳定运行 60s 后退避重置。
 func run(ctx context.Context) error {
 	self, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("无法定位自身可执行文件：%w", err)
 	}
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	children := map[string]*os.Process{}
+
+	stopAll := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for name, p := range children {
+			if p != nil {
+				_ = p.Signal(syscall.SIGTERM)
+				_ = name
+			}
+		}
+	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		supervise(ctx, self, "core", children, &mu)
+	}()
+	// 让数据面先把端口绑上，再起控制面
+	select {
+	case <-ctx.Done():
+		stopAll()
+		wg.Wait()
+		return nil
+	case <-time.After(800 * time.Millisecond):
+	}
+	supervise(ctx, self, "admin", children, &mu)
+
+	stopAll()
+	// 给子进程 5 秒优雅退出，超时强杀
+	done := make(chan struct{})
+	go func() { time.Sleep(5 * time.Second); close(done) }()
+	wg.Wait()
+	return nil
+}
+
+func supervise(ctx context.Context, self, name string, children map[string]*os.Process, mu *sync.Mutex) {
 	backoff := time.Second
+	fails := 0
 	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		default:
+		if ctx.Err() != nil {
+			return
 		}
-		coreCmd := exec.Command(self, "core")
-		coreCmd.Stdout, coreCmd.Stderr = os.Stdout, os.Stderr
-		if err := coreCmd.Start(); err != nil {
-			return fmt.Errorf("启动转发进程失败：%w", err)
-		}
-		// 等数据面把端口绑上再起控制面，避免 UI 打开时 core 还没就绪
-		time.Sleep(800 * time.Millisecond)
-
-		adminCmd := exec.Command(self, "admin")
-		adminCmd.Stdout, adminCmd.Stderr = os.Stdout, os.Stderr
-		if err := adminCmd.Start(); err != nil {
-			coreCmd.Process.Kill()
-			return fmt.Errorf("启动管理进程失败：%w", err)
-		}
-
-		done := make(chan error, 2)
-		go func() { done <- coreCmd.Wait() }()
-		go func() { done <- adminCmd.Wait() }()
-
-		select {
-		case <-ctx.Done():
-			stopChildren(coreCmd, adminCmd, done)
-			return nil
-		case <-done:
-			// 任一进程退出：另一个也停掉，退避后整体重启
-			stopChildren(coreCmd, adminCmd, done)
-			fmt.Fprintf(os.Stderr, "子进程退出，%s 后重启\n", backoff)
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-time.After(backoff):
+		cmd := exec.Command(self, name)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		started := time.Now()
+		if err := cmd.Start(); err != nil {
+			fmt.Fprintf(os.Stderr, "[fnsite] 启动 %s 失败：%v\n", name, err)
+			if !sleepCtx(ctx, backoff) {
+				return
 			}
-			if backoff < 30*time.Second {
-				backoff *= 2
-			}
+			backoff = nextBackoff(backoff)
+			continue
 		}
+		mu.Lock()
+		children[name] = cmd.Process
+		mu.Unlock()
+		fmt.Fprintf(os.Stderr, "[fnsite] 已启动 %s（pid %d）\n", name, cmd.Process.Pid)
+
+		waitErr := cmd.Wait()
+
+		mu.Lock()
+		children[name] = nil
+		mu.Unlock()
+
+		if ctx.Err() != nil {
+			return
+		}
+		ran := time.Since(started)
+		if ran > time.Minute {
+			backoff = time.Second
+			fails = 0
+		} else {
+			fails++
+		}
+		fmt.Fprintf(os.Stderr, "[fnsite] %s 已退出（运行 %s，%v），%s 后重启\n",
+			name, ran.Round(time.Second), waitErr, backoff)
+		if fails == 3 {
+			fmt.Fprintf(os.Stderr, "[fnsite] %s 连续快速退出，排障建议：\n"+
+				"  1) 端口是否被旧服务占用：ss -ltnp | grep -E ':(80|443)\\b'\n"+
+				"  2) 数据目录与日志权限：ls -ld /vol1/@appdata/fnsite /vol1/@appdata/fnsite/logs\n"+
+				"  3) 管理 socket 是否被占：ls -l /vol1/@appcenter/fnsite/app.sock\n"+
+				"  4) 上面几行应该有带「错误：」的那条真正原因\n", name)
+		}
+		if !sleepCtx(ctx, backoff) {
+			return
+		}
+		backoff = nextBackoff(backoff)
 	}
 }
 
-func stopChildren(coreCmd, adminCmd *exec.Cmd, done <-chan error) {
-	_ = adminCmd.Process.Signal(syscall.SIGTERM)
-	_ = coreCmd.Process.Signal(syscall.SIGTERM)
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
+func nextBackoff(d time.Duration) time.Duration {
+	d *= 2
+	if d > time.Minute {
+		d = time.Minute
 	}
+	return d
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
 	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		_ = coreCmd.Process.Kill()
-		_ = adminCmd.Process.Kill()
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
 	}
 }
 

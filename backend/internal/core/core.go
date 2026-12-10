@@ -19,6 +19,7 @@ import (
 
 	"fnsite/internal/caddycfg"
 	"fnsite/internal/engine"
+	"fnsite/internal/netinfo"
 	"fnsite/internal/store"
 )
 
@@ -48,7 +49,7 @@ func Run(ctx context.Context, st *store.Store, socketPath string) error {
 	}
 	dumpConfig(st, cfg)
 	if err := eng.Apply(cfg); err != nil {
-		return fmt.Errorf("加载配置失败：%w", err)
+		return explainLoadError(err, st)
 	}
 
 	ln, err := listenSocket(socketPath)
@@ -160,6 +161,34 @@ func listenSocket(path string) (net.Listener, error) {
 		}
 	}
 	return ln, nil
+}
+
+// explainLoadError 把「端口被占用」这种常见失败翻译成人话，直接指出占用者。
+// 只用在启动阶段：此时本进程还没监听任何端口，探测结果是准的。
+func explainLoadError(err error, st *store.Store) error {
+	if !strings.Contains(strings.ToLower(err.Error()), "address already in use") {
+		return fmt.Errorf("加载配置失败：%w", err)
+	}
+	state, _, lerr := st.Load()
+	if lerr != nil || state == nil {
+		return fmt.Errorf("加载配置失败：%w", err)
+	}
+	var hints []string
+	for _, p := range state.EnabledPorts() {
+		if netinfo.Probe(p) == nil {
+			continue
+		}
+		owner := netinfo.PortOwner(p)
+		if owner == "" {
+			owner = "其它程序（可能已退出，重试即可）"
+		}
+		hints = append(hints, fmt.Sprintf("端口 %d 被 %s 占用", p, owner))
+	}
+	if len(hints) == 0 {
+		return fmt.Errorf("加载配置失败：%w", err)
+	}
+	return fmt.Errorf("加载配置失败：%s。请先停掉占用者（例如旧的 nginx 容器）再启动本应用：%w",
+		strings.Join(hints, "；"), err)
 }
 
 // dumpConfig 把最近一次生效的配置留一份到 logs/last-config.json，
