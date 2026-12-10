@@ -135,6 +135,20 @@ curl --noproxy "*" -fsS -k --resolve "test.local:${HTTPS_PORT}:127.0.0.1" "https
   || fail "回滚后站点不可用"
 echo "   回滚后配置恢复为 525，站点仍可访问 ✅"
 
+info "凭据字段校验（扁平 api_token 必须被拒绝）"
+BAD=$(curl --noproxy "*" -sS -X POST "http://${ADMIN_ADDR}/api/v1/credentials" -H 'Content-Type: application/json' \
+  -d '{"name":"x","provider":"cloudflare","api_token":"dummy"}')
+case "${BAD}" in
+  *fields*) echo "   已拒绝并提示字段要放在 fields 里 ✅" ;;
+  *) fail "未知字段未被拒绝（现场 bug 回归）：${BAD}" ;;
+esac
+EMPTY=$(curl --noproxy "*" -sS -X POST "http://${ADMIN_ADDR}/api/v1/credentials" -H 'Content-Type: application/json' \
+  -d '{"name":"x","provider":"cloudflare","fields":{}}')
+case "${EMPTY}" in
+  *api_token*) echo "   空 fields 被拒绝并指出缺 api_token ✅" ;;
+  *) fail "空 fields 未被拒绝：${EMPTY}" ;;
+esac
+
 info "UI 首页与静态资源"
 curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/" | grep -q 'id="app"' || fail "UI index.html 异常"
 JS=$(curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/" | grep -o 'assets/index-[A-Za-z0-9_-]*\.js' | head -1)

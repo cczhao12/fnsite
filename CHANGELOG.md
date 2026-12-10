@@ -35,6 +35,15 @@
 - `.github/workflows/ci.yml`：gofmt / vet / 单测 / 前端类型检查 / 双架构交叉编译。
 
 ### Fixed
+- **凭据字段静默丢失**（现场发现）：`api_token` 平铺在顶层时，普通 JSON 解码会忽略它，
+  于是存下一份空凭据、直到签发才报「Cloudflare 需要 API Token」。现在
+  `readJSON` 改为严格解码（未知字段直接报错并提示 `fields` 写法），
+  且在保存入口用 `acme.ValidateCredential` 校验各服务商必填字段。
+- **凭据「测试」找不到区域**（现场发现）：测试路径直接问公共 DNS，NAS 若把 53 端口劫持到
+  本地 AdGuard 或封掉出站，就会报「找不到 DNS 区域」，而签发在别的时机碰巧成功。
+  现在区域解析改为「配置的 DNS + `/etc/resolv.conf` + 公共 DNS」按序去重尝试，
+  失败时把每个候选与解析器的失败原因写进错误信息；同时 `sanitizeDomain` 容忍用户
+  粘贴 `*.example.com` / `_acme-challenge.…` / `_fnsite-selftest.…` 这类写法。
 - Caddy v2.11 的日志配置：访问日志输出移到顶层 `logging`，server 上只保留开关；同时修正
   `roll_keep_for`→`roll_size_mb`/`roll_keep_days`（旧写法直接导致 Caddy 拒绝整个配置）。
 - 补齐 `http.handlers.headers` / `http.handlers.request_body` 模块注册，否则首次下发配置就被拒绝。

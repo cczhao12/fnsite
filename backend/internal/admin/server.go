@@ -181,10 +181,19 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]any{"error": msg})
 }
 
+// readJSON 严格解码：出现不认识的字段直接报错。
+//
+// 真实踩过：把 api_token 平铺在顶层（而不是放进 fields）时，普通解码会静默忽略，
+// 结果存了一份空凭据，直到签发才报错。这里让错误在保存那一刻就暴露。
 func readJSON(r *http.Request, v any) error {
 	defer r.Body.Close()
 	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4<<20))
+	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
+		if strings.Contains(err.Error(), "unknown field") {
+			return fmt.Errorf("请求里有无法识别的字段（%v）。注意：DNS 凭据字段要放在 fields 里，"+
+				`例如 {"provider":"cloudflare","fields":{"api_token":"..."}}`, err)
+		}
 		return fmt.Errorf("请求体不是合法 JSON：%w", err)
 	}
 	return nil

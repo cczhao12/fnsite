@@ -72,6 +72,34 @@ FNSITE_CORE_ADDR=127.0.0.1:18788 ../build/fnsite admin --data ./dev-data --addr 
 
 `bash scripts/smoke.sh` 会起一套完整环境做端到端验证（自签证书 + HTTPS 反代 + 日志 + 回滚 + UI）。
 
+## 从旧方案迁移（目前走 API）
+
+M4 的「一键迁移助手」（读 sitestation 的 state.json 自动导入）还没做。等价迁移可以直接调管理 API 完成，
+顺序是「凭据 → 证书 → 站点」，注意**凭据字段必须放在 `fields` 里**（平铺会被拒绝，这是有意为之）：
+
+```bash
+BASE=https://<你的域名>/app/fnsite/api/v1   # 经飞牛网关访问；本地调试用 http://127.0.0.1:8787/api/v1
+
+# 1) DNS 凭据（保存时会真实写一条 selftest TXT 再删掉）
+curl -sS -X POST "$BASE/credentials" -H 'Content-Type: application/json' -d '{
+  "name": "Cloudflare", "provider": "cloudflare",
+  "fields": {"api_token": "cfat_..."}, "domain": "example.com"
+}'
+
+# 2) 证书（names 里裸域与泛域名一起给，签成同一张）
+curl -sS -X POST "$BASE/certificates" -H 'Content-Type: application/json' -d '{
+  "name": "主域", "names": ["example.com","*.example.com"],
+  "credential_id": "<上一步返回的 id>", "publish_share": false
+}'
+
+# 3) 站点
+curl -sS -X POST "$BASE/sites" -H 'Content-Type: application/json' -d '{
+  "name": "内网服务", "enabled": true, "host": "vv.example.com", "port": 443,
+  "upstreams": [{"url":"http://127.0.0.1:8000","weight":1}],
+  "tls": {"mode":"auto","cert_id":""}, "hsts": false
+}'
+```
+
 ## 架构
 
 ```

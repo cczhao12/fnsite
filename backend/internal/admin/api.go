@@ -361,6 +361,11 @@ func (s *Server) handleCredCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请填写名称")
 		return
 	}
+	// 保存入口就校验必填字段：平铺 api_token 会让 fields 为空，这里直接拒绝
+	if err := acme.ValidateCredential(body.Provider, body.Fields); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	actor := userOf(r.Context()).Name
 
 	// 先真实测一次：能读不代表能写，必须写一条再删掉
@@ -415,13 +420,18 @@ func (s *Server) handleCredUpdate(w http.ResponseWriter, r *http.Request) {
 			fields[k] = strings.TrimSpace(v)
 		}
 	}
-	if err := s.cfg.Secrets.PutCredential(id, fields); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
 	provider := body.Provider
 	if provider == "" {
 		provider = cur.Provider
+	}
+	// 合并后仍缺必填字段就拒绝（例如把 api_token 平铺在顶层，fields 解出来是空的）
+	if err := acme.ValidateCredential(provider, fields); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.cfg.Secrets.PutCredential(id, fields); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	latency, testErr := s.testCredential(credBody{Name: cur.Name, Provider: provider, Fields: fields, Domain: body.Domain})
 	now := time.Now().UTC()

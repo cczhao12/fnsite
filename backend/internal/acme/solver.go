@@ -2,8 +2,11 @@ package acme
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
+	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -15,8 +18,10 @@ import (
 	"fnsite/internal/dnscheck"
 )
 
-// defaultResolvers 用于“找区域权威服务器”和传播检查。
-// 选国内公共 DNS，避免落到运营商劫持（NAS 内网 DNS 指向 AdGuard，更不能用它）。
+// defaultResolvers 是兜底用的公共 DNS。
+// 找区域时会先问系统 /etc/resolv.conf 里的 DNS（见 Resolvers），
+// 因为 NAS 常把 53 端口劫持到本地 AdGuard、或封掉到公共 DNS 的出站；
+// 但传播检查（dnscheck）仍然只问权威服务器，不受内网 DNS 缓存影响。
 var defaultResolvers = []string{"223.5.5.5:53", "119.29.29.29:53", "1.1.1.1:53"}
 
 // waitFunc 可注入，便于单测跳过真实 DNS 传播等待。
@@ -44,11 +49,60 @@ type dnsSolver struct {
 	pending map[string]pending
 }
 
-func (s *dnsSolver) resolverList() []string {
-	if len(s.resolvers) > 0 {
-		return s.resolvers
+func (s *dnsSolver) resolverList() []string { return Resolvers(s.resolvers) }
+
+// Resolvers 返回「配置的 + 系统 /etc/resolv.conf + 内置公共 DNS」的去重列表。
+//
+// 为什么要把系统 DNS 也算进来：NAS 上常把 53 端口劫持到本地 AdGuard，或者直接封掉到公共 DNS 的出站，
+// 这时只问 223.5.5.5 会全部超时，表现为“找不到 DNS 区域”，而真实签发却在别的时机碰巧成功。
+// 找区域只是“这个域托管在哪”，用本机能解析的 DNS 才最接近现场事实。
+func Resolvers(configured []string) []string {
+	out := make([]string, 0, len(configured)+5)
+	seen := map[string]bool{}
+	add := func(v string) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return
+		}
+		if _, ok := splitHostPort(v); !ok {
+			v = net.JoinHostPort(v, "53")
+		}
+		if seen[v] {
+			return
+		}
+		seen[v] = true
+		out = append(out, v)
 	}
-	return defaultResolvers
+	for _, v := range configured {
+		add(v)
+	}
+	for _, v := range systemResolvers() {
+		add(v)
+	}
+	for _, v := range defaultResolvers {
+		add(v)
+	}
+	return out
+}
+
+// systemResolvers 读 /etc/resolv.conf；其它平台返回空。
+func systemResolvers() []string {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	b, err := os.ReadFile("/etc/resolv.conf")
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || strings.HasPrefix(fields[0], "#") || fields[0] != "nameserver" {
+			continue
+		}
+		out = append(out, fields[1])
+	}
+	return out
 }
 
 func (s *dnsSolver) waitFn() waitFunc {
@@ -135,29 +189,58 @@ func (s *dnsSolver) zoneFor(ctx context.Context, fqdn string) (string, error) {
 // 不用“凭据里的 zone_id”反查区域名，是因为三家服务商给的标识形态不同，
 // SOA 探测对所有服务商都成立。
 func findZone(ctx context.Context, host string, resolvers []string) (string, error) {
-	labels := strings.Split(strings.TrimSuffix(host, "."), ".")
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	labels := strings.Split(host, ".")
+	var tried []string
 	for i := 0; i < len(labels)-1; i++ {
 		cand := strings.Join(labels[i:], ".")
-		if hasSOA(ctx, cand, resolvers) {
+		ok, errs := hasSOAWithDetail(ctx, cand, resolvers)
+		if ok {
 			return cand, nil
 		}
+		if len(errs) > 0 {
+			tried = append(tried, cand+"："+errs[0])
+		} else {
+			tried = append(tried, cand+"：无 SOA 应答")
+		}
 	}
-	return "", fmt.Errorf("找不到 %s 所属的 DNS 区域（检查该域是否已托管在所选服务商）", host)
+	msg := fmt.Sprintf("找不到 %s 所属的 DNS 区域", host)
+	if len(tried) > 0 {
+		msg += "\n已尝试：" + strings.Join(tried, "；")
+	}
+	msg += "\n排查：确认该域已托管在所选服务商；若设备封锁了到公共 DNS 的 53 端口，请让 /etc/resolv.conf 指向可用的 DNS"
+	return "", errors.New(msg)
 }
 
 func hasSOA(ctx context.Context, name string, resolvers []string) bool {
+	ok, _ := hasSOAWithDetail(ctx, name, resolvers)
+	return ok
+}
+
+// hasSOAWithDetail 返回是否命中 SOA，以及每个解析器的失败原因（用于把“为什么找不到区域”讲清楚）。
+func hasSOAWithDetail(ctx context.Context, name string, resolvers []string) (bool, []string) {
 	q := new(dns.Msg)
 	q.SetQuestion(dns.Fqdn(name), dns.TypeSOA)
 	q.RecursionDesired = true
 	q.SetEdns0(4096, false)
 	want := strings.TrimSuffix(strings.ToLower(name), ".")
+	var errs []string
 	for _, srv := range resolvers {
 		if _, ok := splitHostPort(srv); !ok {
 			srv = net.JoinHostPort(srv, "53")
 		}
-		c := &dns.Client{Net: "udp", Timeout: 5 * time.Second}
+		c := &dns.Client{Net: "udp", Timeout: 3 * time.Second}
 		r, _, err := c.ExchangeContext(ctx, q, srv)
-		if err != nil || r == nil || r.Rcode != dns.RcodeSuccess {
+		if err != nil {
+			if len(errs) < 3 {
+				errs = append(errs, srv+" 超时/不可达")
+			}
+			continue
+		}
+		if r == nil || r.Rcode != dns.RcodeSuccess {
+			if len(errs) < 3 {
+				errs = append(errs, fmt.Sprintf("%s 返回 rcode=%d", srv, rcode(r)))
+			}
 			continue
 		}
 		// 只看 Answer，且 SOA 的 owner 必须等于被问的名字。
@@ -166,12 +249,22 @@ func hasSOA(ctx context.Context, name string, resolvers []string) bool {
 		for _, rr := range r.Answer {
 			if _, ok := rr.(*dns.SOA); ok {
 				if strings.TrimSuffix(strings.ToLower(rr.Header().Name), ".") == want {
-					return true
+					return true, nil
 				}
 			}
 		}
+		if len(errs) < 3 {
+			errs = append(errs, srv+" 无 SOA 应答")
+		}
 	}
-	return false
+	return false, errs
+}
+
+func rcode(r *dns.Msg) int {
+	if r == nil {
+		return -1
+	}
+	return r.Rcode
 }
 
 func splitHostPort(s string) (string, bool) {
