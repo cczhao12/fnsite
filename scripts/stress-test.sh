@@ -43,8 +43,8 @@ fail() {
 trap cleanup EXIT
 
 # ---- 工具函数：必须定义在任何调用之前 ----
-count() { pgrep -f "^${BIN} (run|core)$" 2>/dev/null | wc -l; }
-pids_of() { pgrep -f "^${BIN} (run|core)$" 2>/dev/null | sort | tr '\n' ' '; }
+count() { pgrep -f "^${BIN} (run|core)( |$)" 2>/dev/null | wc -l; }
+pids_of() { pgrep -f "^${BIN} (run|core)( |$)" 2>/dev/null | sort | tr '\n' ' '; }
 
 wait_for_count() {
   local want="$1" i=0

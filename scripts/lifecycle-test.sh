@@ -29,7 +29,7 @@ cleanup() {
 }
 
 # 只数本应用自己的进程（run / core / admin）
-count() { pgrep -f "^${BIN} (run|core|admin)$" 2>/dev/null | wc -l; }
+count() { pgrep -f "^${BIN} (run|core|admin)( |$)" 2>/dev/null | wc -l; }
 
 wait_count() {
   local want="$1" i=0
@@ -38,7 +38,7 @@ wait_count() {
     sleep 0.5
     i=$((i + 1))
   done
-  echo "   期望 ${want} 个进程，实际 $(count)：$(pgrep -af "^${BIN} " | tr '\n' ' ')"
+  echo "   期望 ${want} 个进程，实际 $(count)：$(pgrep -af "^${BIN}" | tr '\n' ' ')"
   return 1
 }
 
@@ -64,7 +64,7 @@ kill -9 "${PIDFILE}" 2>/dev/null
 # 看护是 2 秒轮询，留 8 秒余量
 sleep 8
 if [ "$(count)" != "0" ]; then
-  fail "强杀后 8 秒仍有 $(count) 个孤儿：$(pgrep -af "^${BIN} " | tr '\n' ' ')"
+  fail "强杀后 8 秒仍有 $(count) 个孤儿：$(pgrep -af "^${BIN}" | tr '\n' ' ')"
 fi
 echo "   子进程已自行退出 ✅"
 
