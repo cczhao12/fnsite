@@ -65,6 +65,8 @@ export const api = {
   eventLog: (limit = 200) => request(`/logs/events?limit=${limit}`),
 
   saveSettings: (s: any) => request('/settings', { method: 'PUT', body: JSON.stringify(s) }),
+  agentState: () => request('/agent'),
+  rotateAgentToken: () => request('/agent/rotate', { method: 'POST' }),
   clientConfig: (nasIP: string) => request(`/clientconfig?nas_ip=${encodeURIComponent(nasIP)}`),
 }
 

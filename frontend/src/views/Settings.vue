@@ -14,12 +14,15 @@ const form = reactive<any>({
   notify: { webhook: '', bark: '', telegram: '', on_renew: false, on_fail: true },
 })
 const snaps = ref<any[]>([])
+const agent = ref<any>(null)
+const agentToken = ref('')
 const nasIP = ref('')
 const cfg = ref<any>(null)
 const saving = ref(false)
 
 async function load() {
-  const [st, sn] = await Promise.all([api.state(), api.snapshots()])
+  const [st, sn, ag] = await Promise.all([api.state(), api.snapshots(), api.agentState()])
+  agent.value = ag
   Object.assign(form, st.settings || {})
   if (!form.notify) form.notify = { webhook: '', bark: '', telegram: '', on_renew: false, on_fail: true }
   snaps.value = sn.snapshots || []
@@ -29,8 +32,19 @@ onMounted(load)
 async function save() {
   saving.value = true
   try {
-    await api.saveSettings({ ...form, renew_days: Number(form.renew_days), log_keep_days: Number(form.log_keep_days) })
-    toast('设置已保存')
+    const r = await api.saveSettings({
+      ...form,
+      renew_days: Number(form.renew_days),
+      log_keep_days: Number(form.log_keep_days),
+      agent_port: Number(form.agent_port) || 18790,
+      agent_issue_per_hour: Number(form.agent_issue_per_hour),
+    })
+    if (r.agent_token) {
+      agentToken.value = r.agent_token
+      toast('设置已保存；agent token 只显示这一次，请立刻复制')
+    } else {
+      toast('设置已保存')
+    }
     await load()
   } catch (e: any) {
     toast(e.message, true)
@@ -45,6 +59,18 @@ async function restore(s: any) {
     await api.restoreSnapshot(s.id)
     toast('已回滚')
     await load()
+  } catch (e: any) {
+    toast(e.message, true)
+  }
+}
+
+async function rotateToken() {
+  if (!confirm('重新生成后，旧的 agent token 立即失效。继续？')) return
+  try {
+    const r = await api.rotateAgentToken()
+    agentToken.value = r.token
+    agent.value = r.state
+    toast('新 token 已生成，只显示这一次')
   } catch (e: any) {
     toast(e.message, true)
   }
@@ -100,6 +126,38 @@ function fmt(ts: string) {
       <Field label="Telegram" hint="token|chat_id"><input v-model="form.notify.telegram" /></Field>
     </div>
     <div class="modal-foot"><button class="primary" :disabled="saving" @click="save">保存设置</button></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2 class="grow">本机 agent 接口</h2></div>
+    <p class="small muted">
+      给 NAS 上的脚本/Agent 用的写接口，只监听 127.0.0.1，需 Bearer token。默认关闭。
+      它能改站点与证书，但**不能**导出私钥；证书申请每小时有上限。
+    </p>
+    <p class="row" style="align-items: center; gap: 12px">
+      <span class="small muted">启用</span>
+      <Toggle v-model="form.agent_api" />
+      <span v-if="agent" class="badge" :class="agent.running ? 'ok' : 'off'">
+        {{ agent.running ? '监听中 ' + agent.listen_addr : agent.enabled ? '未监听（' + (agent.last_error || '启动失败') + '）' : '未启用' }}
+      </span>
+      <span v-if="agent?.token_masked" class="small muted mono">token {{ agent.token_masked }}</span>
+    </p>
+    <div class="grid">
+      <Field label="监听端口" hint="仅 127.0.0.1"><input v-model="form.agent_port" type="number" /></Field>
+      <Field label="每小时签发上限" hint="0=默认5，负数=不限"><input v-model="form.agent_issue_per_hour" type="number" /></Field>
+    </div>
+    <div class="row">
+      <button @click="rotateToken">生成 / 重置 token</button>
+    </div>
+    <div v-if="agentToken" style="margin-top: 10px">
+      <p class="small" style="color: var(--warn)">这串 token 只显示这一次，请立刻复制保存：</p>
+      <pre class="pre">{{ agentToken }}</pre>
+      <button class="ghost" @click="copy(agentToken)">复制 token</button>
+    </div>
+    <pre class="pre" style="margin-top: 10px">curl -sS -X PUT "http://127.0.0.1:{{ form.agent_port }}/api/v1/sites/by-host/vv.example.com?dry_run=1" \
+  -H "Authorization: Bearer &lt;token&gt;" -H 'Content-Type: application/json' \
+  -d '{"name":"内网服务","enabled":true,"host":"vv.example.com","port":443,
+       "upstreams":[{"url":"http://127.0.0.1:8000","weight":1}]}'</pre>
   </div>
 
   <div class="card">

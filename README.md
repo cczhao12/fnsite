@@ -100,6 +100,36 @@ curl -sS -X POST "$BASE/sites" -H 'Content-Type: application/json' -d '{
 }'
 ```
 
+## 给本机 Agent 的写接口（可选，默认关闭）
+
+设置页 →「本机 agent 接口」→ 启用 → 生成 token（**只显示一次**）。它额外监听 `127.0.0.1:18790`，
+与飞牛网关无关，供 NAS 上的脚本/Agent 直接调。
+
+```bash
+TOKEN=fns_xxx
+BASE=http://127.0.0.1:18790/api/v1
+
+# 幂等 upsert：有则改、无则建（返回 created true/false）
+curl -sS -X PUT "$BASE/sites/by-host/vv.example.com" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"内网服务","enabled":true,"host":"vv.example.com","port":443,
+       "upstreams":[{"url":"http://127.0.0.1:8000","weight":1}]}'
+
+# 先自检：只校验 + 返回会生成的 Caddy 配置，不落盘不重载
+curl -sS -X PUT "$BASE/sites/by-host/vv.example.com?dry_run=1" ...同上...
+```
+
+**边界（有意为之）**：
+
+| 允许 | 禁止/限制 |
+|---|---|
+| 站点、证书（签发/重试/删除）、凭据、快照回滚、日志、设置 | **导出证书私钥**（403） |
+| 读状态（凭据只回掩码） | 读凭据明文（任何接口都不返回） |
+| — | 证书申请每小时上限（默认 5，可在设置改；`-1` 不限） |
+
+每次操作以 `actor=agent:<X-Agent-Name>` 写入审计日志；token 存加密库，随时可在 UI 重置（旧值立即失效）。
+监听失败（端口被占）会在设置页显示原因，不影响应用其余功能。
+
 ## 架构
 
 ```

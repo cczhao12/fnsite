@@ -3,14 +3,17 @@ package admin
 import (
 	"archive/zip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"fnsite/internal/acme"
+	"fnsite/internal/caddycfg"
 	"fnsite/internal/model"
 	"fnsite/internal/netinfo"
 	"fnsite/internal/secret"
@@ -138,6 +141,46 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 
 // ---- 站点 ----
 
+// dryRun 表示本次请求只做校验与配置生成，不落盘、不重载。
+func dryRun(r *http.Request) bool {
+	v := strings.ToLower(r.URL.Query().Get("dry_run"))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+// previewConfig 在状态副本上执行变更，只返回生成的 Caddy 配置。
+//
+// 注意：这里验证的是「模型 + 配置生成」，不等价于 Caddy 实际加载成功
+// （加载失败由 mutate 的自动回滚兜底）。返回值里已写明这一点。
+func (s *Server) previewConfig(fn func(st *model.State) error) (string, error) {
+	st, _, err := s.cfg.Store.Load()
+	if err != nil {
+		return "", err
+	}
+	clone := &model.State{}
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return "", err
+	}
+	if err := json.Unmarshal(raw, clone); err != nil {
+		return "", err
+	}
+	if err := fn(clone); err != nil {
+		return "", err
+	}
+	clone.Normalize()
+	if err := clone.Validate(); err != nil {
+		return "", err
+	}
+	out, err := caddycfg.Build(clone, caddycfg.Options{
+		AccessLog: filepath.Join(s.cfg.Store.LogsDir(), "access.jsonl"),
+		CertFiles: s.cfg.Store.CertFiles,
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
 func (s *Server) handleSitesList(w http.ResponseWriter, r *http.Request) {
 	st, _, err := s.cfg.Store.Load()
 	if err != nil {
@@ -158,7 +201,7 @@ func (s *Server) handleSiteCreate(w http.ResponseWriter, r *http.Request) {
 	site.CreatedAt, site.UpdatedAt = now, now
 	actor := userOf(r.Context()).Name
 
-	if err := s.mutate(actor, "新建站点 "+site.Name, func(st *model.State) error {
+	apply := func(st *model.State) error {
 		for _, x := range st.Sites {
 			if strings.EqualFold(x.Host, site.Host) && x.Port == site.Port {
 				return fmt.Errorf("已有站点使用 %s:%d", site.Host, site.Port)
@@ -174,7 +217,18 @@ func (s *Server) handleSiteCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		st.Sites = append(st.Sites, site)
 		return nil
-	}); err != nil {
+	}
+	if dryRun(r) {
+		cfg, err := s.previewConfig(apply)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"dry_run": true, "config": cfg,
+			"note": "只做模型校验与配置生成，未加载到 Caddy、未落盘"})
+		return
+	}
+	if err := s.mutate(actor, "新建站点 "+site.Name, apply); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -191,7 +245,7 @@ func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := userOf(r.Context()).Name
 	var saved model.Site
-	if err := s.mutate(actor, "修改站点 "+patch.Name, func(st *model.State) error {
+	apply := func(st *model.State) error {
 		cur, idx := st.FindSite(id)
 		if cur == nil {
 			return errors.New("站点不存在")
@@ -218,7 +272,18 @@ func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request) {
 		st.Sites[idx] = patch
 		saved = patch
 		return nil
-	}); err != nil {
+	}
+	if dryRun(r) {
+		cfg, err := s.previewConfig(apply)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"dry_run": true, "config": cfg,
+			"note": "只做模型校验与配置生成，未加载到 Caddy、未落盘"})
+		return
+	}
+	if err := s.mutate(actor, "修改站点 "+patch.Name, apply); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -611,6 +676,15 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := userOf(r.Context()).Name
+	// 首次开启 agent 通道时顺手生成 token（明文只在本次响应里给一次）
+	tokenOnce := ""
+	if in.AgentAPI {
+		if _, ok, _ := s.cfg.Secrets.GetBlob(agentTokenBlob); !ok {
+			if tok, err := s.RotateAgentToken(); err == nil {
+				tokenOnce = tok
+			}
+		}
+	}
 	var saved model.Settings
 	if err := s.mutate(actor, "修改设置", func(st *model.State) error {
 		in.Notify.OnFail = in.Notify.OnFail || in.Notify.Webhook != ""
@@ -622,7 +696,13 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.events.Add(Event{Actor: actor, Action: "settings.update", Result: "ok"})
-	writeJSON(w, http.StatusOK, map[string]any{"settings": saved})
+	s.AgentReconcile(r.Context())
+	resp := map[string]any{"settings": saved, "agent": s.AgentState()}
+	if tokenOnce != "" {
+		resp["agent_token"] = tokenOnce
+		resp["warning"] = "这串 token 只显示这一次，请立刻保存"
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // ---- 客户端配置生成 ----
@@ -728,4 +808,87 @@ func safeFileName(s string) string {
 		out = "certificate"
 	}
 	return out
+}
+
+// handleSiteUpsertByHost 以域名为键做「有则改、无则建」。
+//
+// 这是给 agent 用的：脚本的典型行为是反复 apply 期望状态，而不是先查 id 再决定 PUT 还是 POST。
+func (s *Server) handleSiteUpsertByHost(w http.ResponseWriter, r *http.Request) {
+	host := strings.ToLower(strings.TrimSpace(r.PathValue("host")))
+	if host == "" {
+		writeErr(w, http.StatusBadRequest, "路径里缺少域名")
+		return
+	}
+	var patch model.Site
+	if err := readJSON(r, &patch); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	patch.Host = host
+	actor := userOf(r.Context()).Name
+	now := time.Now().UTC()
+
+	var saved model.Site
+	created := false
+	apply := func(st *model.State) error {
+		idx := -1
+		for i := range st.Sites {
+			if strings.EqualFold(st.Sites[i].Host, host) {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			patch.ID = nextID()
+			patch.CreatedAt, patch.UpdatedAt = now, now
+			if err := s.checkPortFree(st, patch.Port, ""); err != nil {
+				return err
+			}
+			if patch.HTTPPort > 0 {
+				if err := s.checkPortFree(st, patch.HTTPPort, ""); err != nil {
+					return err
+				}
+			}
+			st.Sites = append(st.Sites, patch)
+			saved, created = patch, true
+			return nil
+		}
+		cur := st.Sites[idx]
+		oldPort := cur.Port
+		patch.ID, patch.CreatedAt, patch.UpdatedAt = cur.ID, cur.CreatedAt, now
+		if patch.Port != oldPort {
+			if err := s.checkPortFree(st, patch.Port, cur.ID); err != nil {
+				return err
+			}
+		}
+		if patch.HTTPPort > 0 {
+			if err := s.checkPortFree(st, patch.HTTPPort, cur.ID); err != nil {
+				return err
+			}
+		}
+		st.Sites[idx] = patch
+		saved, created = patch, false
+		return nil
+	}
+
+	if dryRun(r) {
+		cfg, err := s.previewConfig(apply)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"dry_run": true, "host": host, "config": cfg,
+			"note": "只做模型校验与配置生成，未加载到 Caddy、未落盘"})
+		return
+	}
+	note := "更新站点 " + host
+	if !created {
+		note = "更新站点 " + host
+	}
+	if err := s.mutate(actor, note, apply); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.events.Add(Event{Actor: actor, Action: "site.upsert", Target: host, Result: "ok"})
+	writeJSON(w, http.StatusOK, map[string]any{"site": saved, "created": created})
 }

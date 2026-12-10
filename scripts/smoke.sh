@@ -149,6 +149,66 @@ case "${EMPTY}" in
   *) fail "空 fields 未被拒绝：${EMPTY}" ;;
 esac
 
+info "agent 通道（本机 token 写接口）"
+AGENT_PORT=$((18800 + RANDOM % 100))
+SETTINGS_JSON=$(python -c "
+import json;print(json.dumps({'acme_email':'smoke@example.com','acme_staging':False,'renew_days':30,
+ 'log_keep_days':14,'publish_share':False,'agent_api':True,'agent_port':${AGENT_PORT},
+ 'agent_issue_per_hour':2,'notify':{'webhook':'','bark':'','telegram':'','on_renew':False,'on_fail':True}}))")
+curl --noproxy "*" -fsS -X PUT "http://${ADMIN_ADDR}/api/v1/settings" -H 'Content-Type: application/json' \
+  -d "${SETTINGS_JSON}" >/dev/null || fail "开启 agent 接口失败"
+sleep 1
+AGENT_TOKEN=$(curl --noproxy "*" -fsS -X POST "http://${ADMIN_ADDR}/api/v1/agent/rotate" \
+  | python -c "import json,sys;print(json.load(sys.stdin)['token'])")
+echo "   端口 ${AGENT_PORT}，token 前缀 $(echo "${AGENT_TOKEN}" | cut -c1-12)…"
+
+A_BASE="http://127.0.0.1:${AGENT_PORT}/api/v1"
+curl --noproxy "*" -fsS -H "Authorization: Bearer ${AGENT_TOKEN}" "${A_BASE}/ping" >/dev/null \
+  || fail "agent token 调不通"
+
+info "agent dry-run（不落盘）"
+AGENT_BODY=$(python -c "
+import json;print(json.dumps({'name':'agent','enabled':True,'host':'agent.example.com','port':8455,
+ 'upstreams':[{'url':'http://127.0.0.1:${UPSTREAM_PORT}','weight':1}]}))")
+DRY=$(curl --noproxy "*" -sS -X PUT "${A_BASE}/sites/by-host/agent.example.com?dry_run=1" \
+  -H "Authorization: Bearer ${AGENT_TOKEN}" -H 'Content-Type: application/json' -d "${AGENT_BODY}")
+echo "${DRY}" | python -c "import json,sys;d=json.load(sys.stdin);sys.exit(0 if d.get('dry_run') else 1)" \
+  || fail "dry-run 响应异常：${DRY}"
+echo "${DRY}" | grep -q "agent.example.com" || fail "dry-run 未返回配置"
+COUNT=$(curl --noproxy "*" -fsS "${ADMIN_ADDR}/api/v1/sites" | python -c "import json,sys;print(len(json.load(sys.stdin).get('sites') or []))")
+[ "${COUNT}" = "1" ] || fail "dry-run 不应落盘，站点数变成 ${COUNT}"
+echo "   未落盘 ✅"
+
+info "agent 幂等 upsert（两次 → 同一条记录）"
+UP1=$(curl --noproxy "*" -sS -X PUT "${A_BASE}/sites/by-host/agent.example.com" \
+  -H "Authorization: Bearer ${AGENT_TOKEN}" -H 'Content-Type: application/json' -d "${AGENT_BODY}")
+echo "${UP1}" | python -c "import json,sys;sys.exit(0 if json.load(sys.stdin).get('created') is True else 1)" \
+  || fail "首次 upsert 应 created=true：${UP1}"
+AGENT_BODY2=$(python -c "
+import json;print(json.dumps({'name':'agent2','enabled':True,'host':'agent.example.com','port':8455,
+ 'upstreams':[{'url':'http://127.0.0.1:${UPSTREAM_PORT}','weight':1}]}))")
+UP2=$(curl --noproxy "*" -sS -X PUT "${A_BASE}/sites/by-host/agent.example.com" \
+  -H "Authorization: Bearer ${AGENT_TOKEN}" -H 'Content-Type: application/json' -d "${AGENT_BODY2}")
+echo "${UP2}" | python -c "import json,sys;sys.exit(0 if json.load(sys.stdin).get('created') is False else 1)" \
+  || fail "二次 upsert 应 created=false：${UP2}"
+COUNT=$(curl --noproxy "*" -fsS "${ADMIN_ADDR}/api/v1/sites" | python -c "import json,sys;print(len(json.load(sys.stdin).get('sites') or []))")
+[ "${COUNT}" = "2" ] || fail "应新增 1 条（共 2），实际 ${COUNT}"
+echo "   复用同一条记录 ✅"
+
+info "agent 不能导出私钥"
+CODE=$(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -H "Authorization: Bearer ${AGENT_TOKEN}" \
+  "${A_BASE}/certificates/${CERT_ID}/export?confirm=smoke")
+[ "${CODE}" = "403" ] || fail "导出私钥应 403，实际 ${CODE}"
+echo "   已拒绝（403）✅"
+
+info "关闭 agent 接口后端口应释放"
+curl --noproxy "*" -fsS -X PUT "http://${ADMIN_ADDR}/api/v1/settings" -H 'Content-Type: application/json' \
+  -d "$(echo "${SETTINGS_JSON}" | python -c "
+import json,sys;d=json.load(sys.stdin);d['agent_api']=False;print(json.dumps(d))")" >/dev/null
+sleep 1
+curl --noproxy "*" -sS -m 2 "${A_BASE}/ping" >/dev/null 2>&1 && fail "关闭后端口仍可访问"
+echo "   已释放 ✅"
+
 info "UI 首页与静态资源"
 curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/" | grep -q 'id="app"' || fail "UI index.html 异常"
 JS=$(curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/" | grep -o 'assets/index-[A-Za-z0-9_-]*\.js' | head -1)

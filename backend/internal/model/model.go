@@ -62,7 +62,13 @@ type Settings struct {
 	RenewDays    int    `json:"renew_days"`    // 到期前多少天开始续期，7–60
 	LogKeepDays  int    `json:"log_keep_days"` // 访问日志保留天数
 	PublishShare bool   `json:"publish_share"` // 是否把证书同步到文件管理共享目录
-	Notify       Notify `json:"notify"`
+
+	// AgentAPI 打开后额外监听 127.0.0.1:AgentPort，供本机 agent 用 Bearer token 调写接口。
+	AgentAPI          bool `json:"agent_api"`
+	AgentPort         int  `json:"agent_port"`
+	AgentIssuePerHour int  `json:"agent_issue_per_hour"`
+
+	Notify Notify `json:"notify"`
 }
 
 // Notify 是通知渠道配置。
@@ -201,6 +207,12 @@ func (s *State) Normalize() {
 	if s.Settings.LogKeepDays < 1 || s.Settings.LogKeepDays > 365 {
 		s.Settings.LogKeepDays = 14
 	}
+	if s.Settings.AgentPort < 1024 || s.Settings.AgentPort > 65535 {
+		s.Settings.AgentPort = 18790
+	}
+	if s.Settings.AgentIssuePerHour == 0 {
+		s.Settings.AgentIssuePerHour = 5
+	}
 	s.Settings.ACMEEmail = strings.TrimSpace(s.Settings.ACMEEmail)
 
 	for i := range s.Credentials {
@@ -272,6 +284,12 @@ func (s *State) Validate() error {
 	}
 	if e := strings.TrimSpace(s.Settings.ACMEEmail); e != "" && !strings.Contains(e, "@") {
 		return errors.New("ACME 邮箱格式不正确")
+	}
+	if s.Settings.AgentAPI && (s.Settings.AgentPort < 1024 || s.Settings.AgentPort > 65535) {
+		return fmt.Errorf("agent 接口端口 %d 越界（1024–65535）", s.Settings.AgentPort)
+	}
+	if s.Settings.AgentIssuePerHour > 100 {
+		return errors.New("agent 每小时签发上限不应超过 100")
 	}
 	credIDs := make(map[string]bool, len(s.Credentials))
 	for _, c := range s.Credentials {

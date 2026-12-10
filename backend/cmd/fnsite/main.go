@@ -281,6 +281,9 @@ func runAdmin(ctx context.Context, args []string) error {
 		IdleTimeout:       2 * time.Minute,
 	}
 	srv.StartBackground(ctx)
+	// 若设置里开着本机 agent 接口，跟着启动（关闭时不会占用端口）
+	srv.AgentReconcile(ctx)
+	defer srv.StopAgent()
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- httpSrv.Serve(ln) }()

@@ -32,7 +32,9 @@
 - `internal/platform/dev`：非 fnOS 环境的开发平台，便于本机联调（生产不启用）。
 - 前端：Vue3 + Vite 重写（概览/站点/证书/日志/设置），移动端底部导航、明暗主题跟随系统。
 - `scripts/smoke.sh`：端到端冒烟（自签 + HTTPS 反代 + HSTS + 访问日志 + 快照回滚 + UI 资源）。
-- `.github/workflows/ci.yml`：gofmt / vet / 单测 / 前端类型检查 / 双架构交叉编译。
+- **本机 agent 接口**（默认关闭）：`127.0.0.1:18790` + Bearer token（AES 加密存库、UI 可重置），
+  与飞牛网关鉴权并存；`PUT /sites/by-host/{host}` 幂等 upsert、`?dry_run=1` 只校验并返回生成的配置、
+  agent 通道禁止导出私钥、证书申请按小时限流；操作以 `actor=agent:<name>` 记入审计。
 
 ### Fixed
 - **凭据字段静默丢失**（现场发现）：`api_token` 平铺在顶层时，普通 JSON 解码会忽略它，

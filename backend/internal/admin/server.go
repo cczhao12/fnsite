@@ -23,6 +23,12 @@ import (
 	"fnsite/internal/store"
 )
 
+// CoreClient 是管理面对数据面的最小依赖（接口化便于单测替身）。
+type CoreClient interface {
+	Reload() error
+	Status() (core.Response, error)
+}
+
 // Config 是控制面的依赖。
 type Config struct {
 	Store   *store.Store
@@ -30,7 +36,7 @@ type Config struct {
 	// NewACME 按当前设置的邮箱/测试环境构造签发器（设置变更后立即生效，不必重启）。
 	NewACME func(email string, staging bool) (*acme.Manager, error)
 	Plat    platform.Platform
-	Core    *core.Client
+	Core    CoreClient
 	UI      fs.FS
 	Version string
 }
@@ -45,6 +51,10 @@ type Server struct {
 	certMu sync.Mutex        // 串行化证书签发（避免同时向 CA 下多单）
 	jobs   map[string]string // certID -> 进行中的阶段说明
 	jobsMu sync.Mutex
+
+	agent      agentRuntime // 本机 agent 通道（token + 回环监听）
+	issueMu    sync.Mutex   // 保护 issueTimes
+	issueTimes []time.Time  // agent 提交签发的时间戳，用于每小时限流
 }
 
 // New 构造控制面服务。
@@ -136,6 +146,7 @@ func (s *Server) routes() {
 
 	m.HandleFunc("GET /api/v1/sites", s.handleSitesList)
 	m.HandleFunc("POST /api/v1/sites", s.handleSiteCreate)
+	m.HandleFunc("PUT /api/v1/sites/by-host/{host}", s.handleSiteUpsertByHost)
 	m.HandleFunc("PUT /api/v1/sites/{id}", s.handleSiteUpdate)
 	m.HandleFunc("DELETE /api/v1/sites/{id}", s.handleSiteDelete)
 	m.HandleFunc("POST /api/v1/sites/{id}/toggle", s.handleSiteToggle)
@@ -163,6 +174,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/logs/events", s.handleEventLog)
 
 	m.HandleFunc("PUT /api/v1/settings", s.handleSettingsUpdate)
+	m.HandleFunc("GET /api/v1/agent", s.handleAgentState)
+	m.HandleFunc("POST /api/v1/agent/rotate", s.handleAgentRotate)
 	m.HandleFunc("GET /api/v1/clientconfig", s.handleClientConfig)
 
 	s.mux = m

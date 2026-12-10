@@ -83,6 +83,16 @@ func (s *Server) handleCertIssue(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "DNS 凭据不存在")
 		return
 	}
+	// agent 通道限流：LE 有周限额，别让脚本把配额刷光（界面操作不受限）
+	if u := userOf(r.Context()); u.Agent && !s.allowIssueByAgent(st) {
+		limit := st.Settings.AgentIssuePerHour
+		if limit <= 0 {
+			limit = 5
+		}
+		writeErr(w, http.StatusTooManyRequests,
+			fmt.Sprintf("agent 每小时最多提交 %d 次证书申请，已用完；可在设置里调整或稍后再试", limit))
+		return
+	}
 	ca := "letsencrypt"
 	if st.Settings.ACMEStaging {
 		ca = "staging"

@@ -11,6 +11,9 @@ type User struct {
 	ID    string
 	Name  string
 	Admin bool
+	// Agent 为 true 表示这是经本机 token 认证的 agent 通道（不是 fnOS 登录用户）。
+	// 部分高危接口（例如导出私钥）会对它直接拒绝。
+	Agent bool
 }
 
 type Platform interface {
