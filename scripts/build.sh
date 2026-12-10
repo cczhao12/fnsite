@@ -47,9 +47,19 @@ build_backend() {
     [ -f "${ROOT}/backend/internal/webui/dist/index.html" ] || die "前端还没构建，先执行 scripts/build.sh web"
     mkdir -p "${BUILD}/bin"
     # nobadger/nomysql/nopgx：去掉 Caddy 内置 CA（smallstep）用不到的数据库驱动，约减 6MB
+    # 注入版本/构建时间/提交号/渠道：现场 `fnsite version` 一眼看出跑的是哪次代码
+    local commit
+    commit="$(git -C "${ROOT}" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+    if ! git -C "${ROOT}" diff --quiet HEAD -- 2>/dev/null; then
+        commit="${commit}-dirty"
+    fi
     (cd "${ROOT}/backend" && CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" \
         go build -tags nobadger,nomysql,nopgx -trimpath \
-        -ldflags "-s -w -X main.version=${version} -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ) -X main.channel=${CHANNEL:-}" \
+        -ldflags "-s -w \
+            -X main.version=${version} \
+            -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
+            -X main.commit=${commit} \
+            -X main.channel=${CHANNEL:-}" \
         -o "${BUILD}/bin/fnsite-linux-${arch}" ./cmd/fnsite)
 }
 
