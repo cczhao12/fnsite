@@ -362,10 +362,18 @@ func resolveDataDir(flagVal string) (string, error) {
 	return filepath.Abs("./data")
 }
 
-// platformFor 优先用 fnOS 网关实现；没有 fnOS 环境变量时退回开发实现。
+// platformFor 选择平台实现。
+//
+// 安全要求：**绝不静默退化成「无鉴权的开发模式」**。
+// 开发实现不做任何身份校验（它假设只有本机开发者会用），一旦在正式安装里被误用，
+// 等于把管理 API 裸奔出去。所以只有显式 --addr 或 FNSITE_DEV=1 时才允许。
 func platformFor(dir, addr string) (platform.Platform, error) {
 	if os.Getenv("TRIM_APPDEST") != "" {
 		return fnos.New()
+	}
+	if addr == "" && os.Getenv("FNSITE_DEV") != "1" {
+		return nil, errors.New("缺少 fnOS 环境变量（TRIM_APPDEST），且未显式启用开发模式。" +
+			"本地调试请加 --addr 127.0.0.1:8787 或设置 FNSITE_DEV=1")
 	}
 	return dev.New(addr, dir)
 }

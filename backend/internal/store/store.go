@@ -6,6 +6,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -119,8 +120,12 @@ func (s *Store) Save(st *model.State, note, actor string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if old, err := os.ReadFile(s.statePath()); err == nil {
-		if err := s.writeSnapshotLocked(old, note, actor); err != nil {
-			return err
+		// 只有「语义上真的改了」才留快照：last_test、updated_at 这类差异不算。
+		// 现场出现过一次 PUT 凭据留下 3 条内容相同的快照。
+		if !sameSemanticState(old, b) {
+			if err := s.writeSnapshotLocked(old, note, actor); err != nil {
+				return err
+			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("读取旧状态失败：%w", err)
@@ -209,6 +214,36 @@ func (s *Store) listSnapshotsLocked() ([]Snapshot, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
 	return out, nil
+}
+
+func sameSemanticState(a, b []byte) bool {
+	var sa, sb model.State
+	if json.Unmarshal(a, &sa) != nil || json.Unmarshal(b, &sb) != nil {
+		return false
+	}
+	sa.UpdatedAt, sb.UpdatedAt = time.Time{}, time.Time{}
+	ja, err1 := json.Marshal(sa)
+	jb, err2 := json.Marshal(sb)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return bytes.Equal(ja, jb)
+}
+
+// SaveQuiet 写状态但不留快照，用于 last_test / 进度这类不影响生成配置的运行时字段。
+func (s *Store) SaveQuiet(st *model.State, note, actor string) error {
+	st.Normalize()
+	if err := st.Validate(); err != nil {
+		return err
+	}
+	st.UpdatedAt = time.Now().UTC()
+	b, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return fmt.Errorf("序列化状态失败：%w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return writeAtomic(s.statePath(), b, 0o600)
 }
 
 func (s *Store) pruneLocked() error {

@@ -582,7 +582,7 @@ func (s *Server) handleCredTest(w http.ResponseWriter, r *http.Request) {
 	}
 	latency, testErr := s.testCredential(credBody{Name: cred.Name, Provider: cred.Provider, Fields: fields, Domain: domain})
 	now := time.Now().UTC()
-	_ = s.mutate(userOf(r.Context()).Name, "测试 DNS 凭据 "+cred.Name, func(st *model.State) error {
+	_ = s.mutateQuiet(userOf(r.Context()).Name, "测试 DNS 凭据 "+cred.Name, func(st *model.State) error {
 		c, _ := st.FindCredential(id)
 		if c == nil {
 			return errors.New("凭据不存在")

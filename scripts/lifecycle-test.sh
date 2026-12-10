@@ -15,6 +15,7 @@ BIN="${1:?用法: lifecycle-test.sh <fnsite 二进制>}"
 
 DATA="$(mktemp -d)"
 export TRIM_PKGVAR="${DATA}"
+export FNSITE_DEV=1   # 非 fnOS 环境强制显式启用开发模式
 PIDFILE=""
 
 fail() { echo "FAIL: $*" >&2; cleanup; exit 1; }

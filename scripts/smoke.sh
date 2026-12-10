@@ -149,6 +149,22 @@ case "${EMPTY}" in
   *) fail "空 fields 未被拒绝：${EMPTY}" ;;
 esac
 
+info "错误提示不串台（站点未知字段不应提凭据 fields）"
+BAD_SITE=$(curl --noproxy "*" -sS -X POST "http://${ADMIN_ADDR}/api/v1/sites" -H 'Content-Type: application/json' \
+  -d '{"name":"x","host":"x.example.com","port":8443,"proto":"http"}')
+echo "${BAD_SITE}" | grep -q "proto" || fail "错误信息应指出未知字段 proto：${BAD_SITE}"
+echo "${BAD_SITE}" | grep -q "fields" && fail "站点报错里不该出现凭据 fields 提示（串台）：${BAD_SITE}"
+echo "   提示正确 ✅"
+
+info "快照不重复（语义未变的写入不留快照）"
+S0=$(curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/api/v1/snapshots" | python -c "import json,sys;print(len(json.load(sys.stdin).get('snapshots') or []))")
+# 再提交一次完全相同的站点（端口冲突会 400，所以改个无害字段再改回来）
+SETTINGS=$(curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/api/v1/state" | python -c "import json,sys;print(json.dumps(json.load(sys.stdin)['settings']))")
+curl --noproxy "*" -fsS -X PUT "http://${ADMIN_ADDR}/api/v1/settings" -H 'Content-Type: application/json' -d "${SETTINGS}" >/dev/null
+S1=$(curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/api/v1/snapshots" | python -c "import json,sys;print(len(json.load(sys.stdin).get('snapshots') or []))")
+[ "${S0}" = "${S1}" ] || fail "重复提交相同设置却新增了快照：${S0} → ${S1}"
+echo "   未新增 ✅（${S1} 份）"
+
 info "agent 通道（本机 token 写接口）"
 AGENT_PORT=$((18800 + RANDOM % 100))
 SETTINGS_JSON=$(python -c "

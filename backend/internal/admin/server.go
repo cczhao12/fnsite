@@ -204,8 +204,13 @@ func readJSON(r *http.Request, v any) error {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		if strings.Contains(err.Error(), "unknown field") {
-			return fmt.Errorf("请求里有无法识别的字段（%v）。注意：DNS 凭据字段要放在 fields 里，"+
-				`例如 {"provider":"cloudflare","fields":{"api_token":"..."}}`, err)
+			hint := "请检查字段名是否拼写正确"
+			if strings.Contains(r.URL.Path, "/credentials") {
+				hint = `DNS 凭据字段要放在 fields 里，例如 {"provider":"cloudflare","fields":{"api_token":"..."}}`
+			} else if strings.Contains(r.URL.Path, "/sites") {
+				hint = "站点字段见 GET /api/v1/state；上游地址写在 upstreams[].url，跳转端口是 http_port（数值，0 表示不跳转）"
+			}
+			return fmt.Errorf("请求里有无法识别的字段（%v）。%s", err, hint)
 		}
 		return fmt.Errorf("请求体不是合法 JSON：%w", err)
 	}
@@ -223,6 +228,24 @@ func userOf(ctx context.Context) platform.User {
 		return u
 	}
 	return platform.User{}
+}
+
+// mutateQuiet 与 mutate 相同，但不留快照：只用于 last_test、进度这类运行时字段
+// （它们不影响生成的 Caddy 配置，没必要占一份历史版本）。
+func (s *Server) mutateQuiet(actor, note string, fn func(st *model.State) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if actor == "" {
+		actor = "unknown"
+	}
+	st, _, err := s.cfg.Store.Load()
+	if err != nil {
+		return err
+	}
+	if err := fn(st); err != nil {
+		return err
+	}
+	return s.cfg.Store.SaveQuiet(st, note, actor)
 }
 
 // mutate 是「改状态 → 落盘 → 通知 core → 失败回滚」的唯一入口。

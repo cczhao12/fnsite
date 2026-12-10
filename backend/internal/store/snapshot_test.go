@@ -1,0 +1,74 @@
+package store
+
+import (
+	"testing"
+
+	"fnsite/internal/model"
+)
+
+// 语义相同的写入不应再产生快照（现场出现过同一秒 3 条）。
+func TestSnapshotSemanticDedupe(t *testing.T) {
+	st := newStore(t)
+	s1, _, _ := st.Load()
+	if err := st.Save(s1, "第一次", "t"); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	n1, _ := st.Snapshots()
+	if len(n1) != 0 {
+		t.Fatalf("首次保存时没有旧状态，不应有快照，实际 %d", len(n1))
+	}
+
+	s2, _, _ := st.Load()
+	s2.Sites = append(s2.Sites, model.Site{
+		ID: "x", Name: "a", Host: "a.example.com", Port: 443, Enabled: true,
+		Upstreams: []model.Upstream{{URL: "http://127.0.0.1:8000", Weight: 1}},
+		TLS:       model.TLSBinding{Mode: "auto"}, ClientIPHeader: model.IPHeaderForwardedFor,
+		WS: model.WSAuto, LB: model.LBDefault, BodyLimitMB: 10,
+	})
+	if err := st.Save(s2, "加站点", "t"); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	n2, _ := st.Snapshots()
+	if len(n2) != 1 {
+		t.Fatalf("加站点应产生 1 条快照，实际 %d", len(n2))
+	}
+
+	// 只改了 UpdatedAt 的写入：不应新增快照
+	s3, _, _ := st.Load()
+	if err := st.Save(s3, "又一次", "t"); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	n3, _ := st.Snapshots()
+	if len(n3) != 1 {
+		t.Fatalf("语义未变不应新增快照，实际 %d（去重失效）", len(n3))
+	}
+}
+
+// SaveQuiet 用于 last_test 这类运行时字段：不产生快照。
+func TestSaveQuietDoesNotSnapshot(t *testing.T) {
+	st := newStore(t)
+	s, _, _ := st.Load()
+	if err := st.Save(s, "初始化", "t"); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	s2, _, _ := st.Load()
+	s2.Settings.AgentPort = 18999
+	if err := st.Save(s2, "改设置", "t"); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	before, _ := st.Snapshots()
+
+	s3, _, _ := st.Load()
+	if err := st.SaveQuiet(s3, "测试结果", "t"); err != nil {
+		t.Fatalf("SaveQuiet: %v", err)
+	}
+	after, _ := st.Snapshots()
+	if len(after) != len(before) {
+		t.Fatalf("SaveQuiet 不应产生快照：%d → %d", len(before), len(after))
+	}
+	// 但状态必须真的写进去
+	got, _, _ := st.Load()
+	if got.Settings.AgentPort != 18999 {
+		t.Fatal("SaveQuiet 没把状态写进磁盘")
+	}
+}

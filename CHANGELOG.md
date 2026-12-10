@@ -37,6 +37,13 @@
   agent 通道禁止导出私钥、证书申请按小时限流；操作以 `actor=agent:<name>` 记入审计。
 
 ### Changed
+- 未知字段报错按端点给提示：`/credentials` 才提示「字段要放进 fields」，`/sites` 提示
+  「上游地址写 upstreams[].url、跳转端口是 http_port」，不再把凭据模板粘到站点错误里。
+- 快照只记「语义上真的变了」的变更：与当前 state 逐字段比较（忽略 updated_at），
+  内容相同不建快照；`last_test` 这类运行时字段改走 `SaveQuiet`，不再产生历史版本。
+- 开发模式必须显式启用：缺少 `TRIM_APPDEST` 且未指定 `--addr` / `FNSITE_DEV=1` 时**拒绝启动**，
+  避免正式安装误落到「不校验身份」的开发平台。
+
 - **进程模型精简**：`run` 不再单独拉 admin 子进程，改为「一个进程 = 管理面 + supervisor」，
   只保留 core 作为子进程。省掉一整个 Go 运行时的 RSS（现场实测 ~37MB），
   同时减少一层「父进程被强杀后留孤儿」的链路；`admin` / `core` 子命令保留，供本机调试。
@@ -71,4 +78,11 @@
   `_acme-challenge.example.com` 误判成区域，进而向 DNS 服务商要错 zone（生产签发时暴露）。
 
 ### Changed
+- 未知字段报错按端点给提示：`/credentials` 才提示「字段要放进 fields」，`/sites` 提示
+  「上游地址写 upstreams[].url、跳转端口是 http_port」，不再把凭据模板粘到站点错误里。
+- 快照只记「语义上真的变了」的变更：与当前 state 逐字段比较（忽略 updated_at），
+  内容相同不建快照；`last_test` 这类运行时字段改走 `SaveQuiet`，不再产生历史版本。
+- 开发模式必须显式启用：缺少 `TRIM_APPDEST` 且未指定 `--addr` / `FNSITE_DEV=1` 时**拒绝启动**，
+  避免正式安装误落到「不校验身份」的开发平台。
+
 - 从 Site Station 继承 fnOS 平台层、打包脚本与 CI，应用标识改为 `fnsite`。

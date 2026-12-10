@@ -68,6 +68,8 @@ jobs:
         run: bash scripts/build.sh backend "0.1.${{ github.run_number }}" amd64
       - name: 自检
         run: ./build/bin/fnsite-linux-amd64 version
+      - name: 写操作压力测试（热加载不重启进程）
+        run: bash scripts/stress-test.sh "$(pwd)/build/bin/fnsite-linux-amd64"
       - name: 进程生命周期测试
         # 防止「反复启停留下孤儿进程」回归（现场出现过 4 套 9 个进程）
         run: bash scripts/lifecycle-test.sh "$(pwd)/build/bin/fnsite-linux-amd64"
