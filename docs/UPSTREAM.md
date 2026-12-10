@@ -23,6 +23,7 @@ fnSite 的 **fnOS 平台适配层与打包/构建骨架** 派生自 Site Station
 | `fpk/cmd/*`、`fpk/wizard/*`、`fpk/app/ui/*` | 安装/升级/卸载回调、卸载向导、桌面入口 | 应用名与标题改名 |
 | `backend/internal/platform/fnos/` | 统一网关 socket、`SO_PEERCRED` 校验、`X-Trim-*` 鉴权、openapi、数据共享 | 仅 import 路径 |
 | `backend/internal/engine/` | 内嵌 Caddy 的 `Load` 串行化与证书事件桥 | 仅 import 路径 |
+| `backend/internal/dnscheck/` | 加验证记录后直接问权威服务器（绕开递归 DNS 否定缓存） | 新增导出函数 `WaitForTXT`，供 `internal/acme` 复用；已在文件头标注 Changed for fnSite |
 | `backend/internal/webui/` | 前端资源 `go:embed` | 无 |
 | `scripts/build.sh`、`scripts/release-notes.sh` | 构建与发布日志 | 产物名改为 `fnsite` |
 | `.github/workflows/release.yml` | 三段式发布流水线（web → backend 双架构 → package） | 产物名改为 `fnsite` |
@@ -39,7 +40,7 @@ fnSite 的 **fnOS 平台适配层与打包/构建骨架** 派生自 Site Station
 | `backend/internal/model/` | 状态结构 | 站点需支持多上游、路径分流、ACL、独立端口与 HTTP 跳转端口、证书绑定约束 |
 | `backend/internal/store/` | 单份 `.bak` 容错 | 委托书要求多版本快照与一键回滚；且需与加密密钥库解耦 |
 | `backend/internal/secret/` | **明文 JSON** 存凭据 | 委托书 4.4 要求 AES-GCM 加密、密钥与数据分离、AAD 绑定 |
-| `backend/internal/acme/` | Caddy 按“名字”托管多张证书 | 该模型导致裸域不进入 SAN（委托书 3.5-5）；改为“一条记录 = 一次签发 = 一张证书含全部标识”，并在签发后校验 SAN |
+| `backend/internal/acme/` | Caddy 按“名字”托管多张证书 | 该模型导致裸域不进入 SAN（委托书 3.5-5）；改用 acmez `ObtainCertificateForSANs`：一条记录 = 一次订单 = 一张证书含全部标识，签发后校验 SAN |
 | `backend/internal/caddycfg/` | 单上游、单证书选择 | 需按新模型生成多上游/健康检查/路径分流/ACL/跳转/HSTS 配置 |
 | `backend/internal/admin/`、`server/` | 单进程 API | 改为 admin/core 双角色，管理面与转发面用 `core.sock` 通信 |
 | `frontend/` | 站点/证书页 | 字段与交互按新模型重做（骨架与主题继承） |

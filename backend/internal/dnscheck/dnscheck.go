@@ -4,6 +4,9 @@
 // 记录刚加上就去查的话，之后半小时都查不到。所以把 certmagic 自己的检查关掉（propagation_timeout = -1），
 // 由这里检查：用配置的公网 DNS 找出权威服务器（不受内网 DNS 劫持影响），再直接用 TCP 问权威服务器
 // （发往 53 端口的 UDP 查询可能命中路由器等设备的 DNS 缓存）。
+//
+// Changed for fnSite: 新增导出函数 WaitForTXT，让 internal/acme 直接复用同一套
+// 权威服务器检查逻辑（不再依赖 Caddy 模块装配），其余逻辑保持原样。
 package dnscheck
 
 import (
@@ -189,6 +192,48 @@ func hasTXT(r *dns.Msg, value string) bool {
 		}
 	}
 	return false
+}
+
+// WaitForTXT 等待一条 TXT 记录在所有权威服务器上可见；直接问权威服务器，
+// 从而绕开递归 DNS 的否定缓存。resolvers 为空时用内置公网 DNS。
+//
+// Changed for fnSite: 从 Checked.wait 抽出，供 non-Caddy 调用方（internal/acme）复用。
+func WaitForTXT(ctx context.Context, zone, fqdn, value string, resolvers []string, timeout time.Duration) error {
+	if len(resolvers) == 0 {
+		resolvers = []string{"223.5.5.5:53", "119.29.29.29:53", "1.1.1.1:53"}
+	}
+	if timeout <= 0 {
+		timeout = defaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	resolvers = withPort(resolvers)
+	var servers []string
+	var last error
+	for {
+		select {
+		case <-ctx.Done():
+			if last == nil {
+				last = errors.New("权威服务器上还查不到这条记录")
+			}
+			return fmt.Errorf("验证记录 %s 在 %s 内没有生效：%w", fqdn, timeout, last)
+		case <-time.After(interval):
+		}
+		if servers == nil {
+			s, err := authoritative(ctx, zone, resolvers)
+			if err != nil {
+				last = err
+				continue
+			}
+			servers = s
+		}
+		ok, err := present(ctx, servers, fqdn, value)
+		if ok {
+			return nil
+		}
+		last = err
+	}
 }
 
 func query(ctx context.Context, name string, qtype uint16, servers []string, recursive bool) (*dns.Msg, error) {
