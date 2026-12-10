@@ -1,66 +1,226 @@
-// Package store 负责 state.json 和 secrets/ 的读写。
+// Package store 负责 state.json 的读写与多版本快照。
 //
-// 写入要求（设计文档 7.1）：先写临时文件并 fsync，再 rename 替换，最后 fsync 目录；
-// 替换前把上一份保存为 .bak；读取失败时改用 .bak；所有写操作串行。
+// 与上游的关键差异：上游只保留一份 .bak 供读失败兜底，无法“回滚到某个历史点”；
+// 本实现每次写入前把当前文件存成带时间与说明的快照（保留 20 份），
+// UI 可以列出并一键回滚——这是委托书 4.2「配置修改前自动快照、一键回滚」的实现。
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
 	"sync"
+	"time"
 
-	"sitestation/internal/model"
+	"fnsite/internal/model"
+	"fnsite/internal/secret"
 )
 
+// maxSnapshots 是保留的快照数量。
+const maxSnapshots = 20
+
+// Snapshot 是一条历史记录（快照文件的元信息）。
+type Snapshot struct {
+	ID    string    `json:"id"`
+	At    time.Time `json:"at"`
+	Note  string    `json:"note"`
+	Actor string    `json:"actor"`
+	Bytes int       `json:"bytes"`
+	Sites int       `json:"sites"`
+	Certs int       `json:"certs"`
+}
+
+// Store 串行读写数据目录。
 type Store struct {
-	dir string
-	mu  sync.Mutex
+	dir     string
+	secrets *secret.Manager
+	mu      sync.Mutex
 }
 
-// New 创建 Store，并确保 secrets/ 目录存在且权限为 0700。
-func New(dir string) (*Store, error) {
-	sec := filepath.Join(dir, "secrets")
-	if err := os.MkdirAll(sec, 0o700); err != nil {
-		return nil, err
+// New 准备数据目录结构。dir 一般是 @appdata/fnsite。
+func New(dir string, sec *secret.Manager) (*Store, error) {
+	for _, sub := range []string{"", "certs", "logs", "caddy", "snapshots"} {
+		p := filepath.Join(dir, sub)
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			return nil, fmt.Errorf("创建目录 %s 失败：%w", p, err)
+		}
 	}
-	if err := os.Chmod(sec, 0o700); err != nil {
-		return nil, err
-	}
-	return &Store{dir: dir}, nil
+	return &Store{dir: dir, secrets: sec}, nil
 }
 
+// Dir 返回数据根目录。
+func (s *Store) Dir() string { return s.dir }
+
+// Secrets 返回密钥库。
+func (s *Store) Secrets() *secret.Manager { return s.secrets }
+
+// CertsDir 存放各证书的 fullchain/privkey。
+func (s *Store) CertsDir() string { return filepath.Join(s.dir, "certs") }
+
+// LogsDir 存放访问日志与事件日志。
+func (s *Store) LogsDir() string { return filepath.Join(s.dir, "logs") }
+
+// CaddyDir 作为内嵌 Caddy 的 HOME/XDG 目录（降权后 HOME 可能不可写）。
 func (s *Store) CaddyDir() string { return filepath.Join(s.dir, "caddy") }
+
+// snapshotsDir 存放历史快照。
+func (s *Store) snapshotsDir() string { return filepath.Join(s.dir, "snapshots") }
 
 func (s *Store) statePath() string { return filepath.Join(s.dir, "state.json") }
 
-func (s *Store) secretPath(id string) (string, error) {
-	if id == "" || filepath.Base(id) != id || id == "." || id == ".." {
-		return "", fmt.Errorf("非法的凭据 ID：%q", id)
-	}
-	return filepath.Join(s.dir, "secrets", id+".json"), nil
-}
-
-// LoadState：文件不存在时返回默认配置；正式文件读不出来时改用 .bak，usedBackup 为 true。
-func (s *Store) LoadState() (st *model.State, usedBackup bool, err error) {
+// Load 读取状态。正式文件损坏时退回最近一次快照，并告知调用方。
+func (s *Store) Load() (*model.State, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err = readState(s.statePath())
+	return s.loadLocked()
+}
+
+func (s *Store) loadLocked() (*model.State, bool, error) {
+	st, err := readState(s.statePath())
 	if err == nil {
+		st.Normalize()
 		return st, false, nil
 	}
 	if errors.Is(err, os.ErrNotExist) {
-		if _, berr := os.Stat(s.statePath() + ".bak"); errors.Is(berr, os.ErrNotExist) {
-			return model.Default(), false, nil
+		return model.Default(), false, nil
+	}
+	snaps, _ := s.listSnapshotsLocked()
+	if len(snaps) > 0 {
+		bst, berr := readState(s.snapshotPath(snaps[0].ID))
+		if berr == nil {
+			bst.Normalize()
+			return bst, true, nil
 		}
 	}
-	bst, berr := readState(s.statePath() + ".bak")
-	if berr != nil {
-		return nil, false, fmt.Errorf("state.json 和 state.json.bak 都读不出来：%v；%v", err, berr)
+	return nil, false, fmt.Errorf("state.json 读取失败且没有可用快照：%w", err)
+}
+
+// Save 校验后写入。
+//
+// 快照语义：快照保存的是「变更前」的文件内容，note 记录导致这次变更的操作用途是什么。
+// UI 因此把它展示成「<note> 之前的版本」，点击即可回到那一刻。
+func (s *Store) Save(st *model.State, note, actor string) error {
+	st.Normalize()
+	if err := st.Validate(); err != nil {
+		return err
 	}
-	return bst, true, nil
+	st.UpdatedAt = time.Now().UTC()
+	b, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return fmt.Errorf("序列化状态失败：%w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if old, err := os.ReadFile(s.statePath()); err == nil {
+		if err := s.writeSnapshotLocked(old, note, actor); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("读取旧状态失败：%w", err)
+	}
+	return writeAtomic(s.statePath(), b, 0o600)
+}
+
+// Snapshots 返回历史快照（最新在前）。
+func (s *Store) Snapshots() ([]Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listSnapshotsLocked()
+}
+
+// Restore 把指定快照写回 state.json；回滚本身也产生一条新快照，可再回滚。
+func (s *Store) Restore(id, actor string) (*model.State, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	raw, err := os.ReadFile(s.snapshotPath(id))
+	if err != nil {
+		return nil, fmt.Errorf("快照 %s 不存在或不可读：%w", id, err)
+	}
+	st, err := decodeState(raw)
+	if err != nil {
+		return nil, fmt.Errorf("快照 %s 内容损坏：%w", id, err)
+	}
+	if cur, err := os.ReadFile(s.statePath()); err == nil {
+		if err := s.writeSnapshotLocked(cur, "回滚前自动快照", actor); err != nil {
+			return nil, err
+		}
+	}
+	if err := writeAtomic(s.statePath(), raw, 0o600); err != nil {
+		return nil, err
+	}
+	st.Normalize()
+	return st, nil
+}
+
+func (s *Store) writeSnapshotLocked(content []byte, note, actor string) error {
+	st, err := decodeState(content)
+	if err != nil {
+		// 旧文件本身坏了也要留档，标记为“无法解析”，避免丢失现场
+		note = strings.TrimSpace(note + "（旧文件解析失败）")
+	}
+	now := time.Now().UTC()
+	sum := sha256.Sum256(content)
+	id := now.Format("20060102T150405.000Z") + "-" + hex.EncodeToString(sum[:3])
+	snap := Snapshot{ID: id, At: now, Note: note, Actor: actor, Bytes: len(content)}
+	if st != nil {
+		snap.Sites, snap.Certs = len(st.Sites), len(st.Certificates)
+	}
+	if err := writeAtomic(s.snapshotPath(id), content, 0o600); err != nil {
+		return fmt.Errorf("写快照失败：%w", err)
+	}
+	if err := writeAtomic(s.snapPath(id), mustJSON(snap), 0o600); err != nil {
+		return err
+	}
+	return s.pruneLocked()
+}
+
+func (s *Store) snapshotPath(id string) string { return filepath.Join(s.snapshotsDir(), id+".json") }
+func (s *Store) snapPath(id string) string     { return filepath.Join(s.snapshotsDir(), id+".meta") }
+
+func (s *Store) listSnapshotsLocked() ([]Snapshot, error) {
+	entries, err := os.ReadDir(s.snapshotsDir())
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []Snapshot
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".meta") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(s.snapshotsDir(), e.Name()))
+		if err != nil {
+			continue
+		}
+		var snap Snapshot
+		if err := json.Unmarshal(b, &snap); err != nil {
+			continue
+		}
+		out = append(out, snap)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+	return out, nil
+}
+
+func (s *Store) pruneLocked() error {
+	snaps, err := s.listSnapshotsLocked()
+	if err != nil || len(snaps) <= maxSnapshots {
+		return err
+	}
+	for _, old := range snaps[maxSnapshots:] {
+		os.Remove(s.snapshotPath(old.ID))
+		os.Remove(s.snapPath(old.ID))
+	}
+	return nil
 }
 
 func readState(path string) (*model.State, error) {
@@ -68,81 +228,29 @@ func readState(path string) (*model.State, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeState(b)
+}
+
+func decodeState(b []byte) (*model.State, error) {
 	st := &model.State{}
 	if err := json.Unmarshal(b, st); err != nil {
-		return nil, fmt.Errorf("%s 格式错误：%w", filepath.Base(path), err)
+		return nil, err
 	}
-	if st.SchemaVersion < 1 || st.SchemaVersion > model.SchemaVersion {
-		return nil, fmt.Errorf("%s 的 schema_version=%d 不受支持", filepath.Base(path), st.SchemaVersion)
+	if st.SchemaVersion > model.SchemaVersion {
+		return nil, fmt.Errorf("state.json 的版本 %d 高于本程序支持的 %d，请升级应用", st.SchemaVersion, model.SchemaVersion)
 	}
 	return st, nil
 }
 
-func (s *Store) SaveState(st *model.State) error {
-	b, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return writeAtomic(s.statePath(), b, 0o600)
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
 }
 
-func (s *Store) LoadSecret(id string) (map[string]string, error) {
-	p, err := s.secretPath(id)
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := os.ReadFile(p)
-	if err != nil {
-		if bb, berr := os.ReadFile(p + ".bak"); berr == nil {
-			b, err = bb, nil
-		} else {
-			return nil, err
-		}
-	}
-	v := map[string]string{}
-	if err := json.Unmarshal(b, &v); err != nil {
-		return nil, fmt.Errorf("凭据 %s 格式错误：%w", id, err)
-	}
-	return v, nil
-}
-
-// SaveSecret 原子写入一份凭据，文件权限 0600。
-func (s *Store) SaveSecret(id string, v map[string]string) error {
-	p, err := s.secretPath(id)
-	if err != nil {
-		return err
-	}
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return writeAtomic(p, b, 0o600)
-}
-
-// writeAtomic：写临时文件 → fsync → 把现有文件复制为 .bak → rename → fsync 目录。
+// writeAtomic 写临时文件 → fsync → rename → 同步目录。
 func writeAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
-	if old, err := os.ReadFile(path); err == nil {
-		if err := writeReplace(path+".bak", old, perm); err != nil {
-			return fmt.Errorf("保存 .bak 失败：%w", err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := writeReplace(path, data, perm); err != nil {
-		return err
-	}
-	return syncDir(dir)
-}
-
-func writeReplace(path string, data []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -170,35 +278,17 @@ func writeReplace(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	ok = true
-	return syncDir(filepath.Dir(path))
-}
-
-func syncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
-	if err := d.Sync(); err != nil && !errors.Is(err, os.ErrInvalid) {
+	if err := d.Sync(); err != nil {
+		// Windows 不支持对目录句柄 fsync；Linux 下才是真正的落盘保证。
+		if runtime.GOOS == "windows" || errors.Is(err, os.ErrInvalid) {
+			return nil
+		}
 		return err
 	}
 	return nil
 }
-
-// DeleteSecret 删除一份机密（连同 .bak）。不存在不算错。
-func (s *Store) DeleteSecret(id string) error {
-	p, err := s.secretPath(id)
-	if err != nil {
-		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, f := range []string{p, p + ".bak"} {
-		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	return syncDir(filepath.Dir(p))
-}
-
-func (s *Store) Path(name string) string { return filepath.Join(s.dir, name) }

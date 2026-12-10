@@ -1,23 +1,17 @@
-# 前端
-frontend/node_modules/
-frontend/dist/
-
-# 构建时从 frontend/dist 复制进来，供 go:embed 使用
-backend/internal/webui/dist/*
-!backend/internal/webui/dist/.gitkeep
-
 # 构建产物
 build/
 *.fpk
+backend/internal/webui/dist/*
+!backend/internal/webui/dist/.gitkeep
+frontend/dist/
+frontend/node_modules/
+node_modules/
 
-# superpowers 运行时目录
-.superpowers/
+# 本地运行数据
+data/
+*.log
 
-# 本地环境
-*.local.md
-.env
-
-docs
-.mcp.json
-CLAUDE.md
-.cache
+# 编辑器
+.vscode/
+.idea/
+.DS_Store

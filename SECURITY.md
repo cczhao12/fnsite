@@ -2,7 +2,7 @@
 
 如果你发现了安全漏洞，请**不要**公开提 Issue，而是通过 GitHub 私下报告：
 
-在仓库的 [Security](https://github.com/mrxxaxx/sitestation/security) 页面点 “Report a vulnerability”。
+在仓库的 [Security](https://github.com/mrxxaxx/fnsite/security) 页面点 “Report a vulnerability”。
 
 报告里请尽量写明：
 

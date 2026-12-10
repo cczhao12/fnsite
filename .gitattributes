@@ -1,0 +1,10 @@
+# 统一换行：脚本在 Windows 上编辑后仍以 LF 进入 Linux 打包环境
+* text=auto eol=lf
+
+# 二进制
+*.png binary
+*.PNG binary
+*.jpg binary
+*.ico binary
+*.fpk binary
+*.zip binary

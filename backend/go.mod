@@ -1,8 +1,6 @@
-module sitestation
+module fnsite
 
 go 1.27
-
-toolchain go1.27.1
 
 require (
 	github.com/caddy-dns/alidns v1.0.29
@@ -10,11 +8,9 @@ require (
 	github.com/caddy-dns/tencentcloud v0.4.3
 	github.com/caddyserver/caddy/v2 v2.11.9
 	github.com/caddyserver/certmagic v0.25.6
-	github.com/libdns/cloudflare v0.2.2
 	github.com/libdns/libdns v1.1.1
 	github.com/miekg/dns v1.1.73
 	go.uber.org/zap v1.28.0
-	software.sslmate.com/src/go-pkcs12 v0.7.4
 )
 
 require (
@@ -76,6 +72,7 @@ require (
 	github.com/klauspost/compress v1.20.1 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.0 // indirect
 	github.com/libdns/alidns v1.0.7 // indirect
+	github.com/libdns/cloudflare v0.2.2 // indirect
 	github.com/libdns/tencentcloud v1.4.3 // indirect
 	github.com/manifoldco/promptui v0.9.0 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect

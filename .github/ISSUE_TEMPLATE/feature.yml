@@ -4,7 +4,7 @@ labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: README 的[“不能做什么”](https://github.com/mrxxaxx/sitestation#-不能做什么)列出了不打算做的功能及原因。
+      value: README 的[“不能做什么”](https://github.com/mrxxaxx/fnsite#-不能做什么)列出了不打算做的功能及原因。
   - type: textarea
     id: need
     attributes:

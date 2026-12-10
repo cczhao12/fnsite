@@ -8,7 +8,7 @@
 # - TRIM_PKGVAR、TRIM_APPDEST、TRIM_PKGMETA 对应用用户可写，root 不读写其中的文件（防符号链接、伪造 PID）：
 #   日志由降权后的进程打开；不用 PID 文件，按“应用用户 + 精确命令行”找进程。唯一例外是 fix_owner。
 
-BIN="${TRIM_APPDEST}/bin/sitestation"
+BIN="${TRIM_APPDEST}/bin/fnsite"
 SOCKET="${TRIM_APPDEST}/app.sock"
 LOG_FILE="${TRIM_PKGVAR}/info.log"
 

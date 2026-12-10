@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 构建 Site Station 的 fpk 包。
+# 构建 fnSite 的 fpk 包。
 #
 #   scripts/build.sh web                       构建前端，并复制到 backend/internal/webui/dist
 #   scripts/build.sh backend <版本> <amd64|arm64>  编译 Go 程序到 build/bin/
@@ -44,25 +44,25 @@ build_backend() {
     (cd "${ROOT}/backend" && CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" \
         go build -tags nobadger,nomysql,nopgx -trimpath \
         -ldflags "-s -w -X main.version=${version} -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ) -X main.channel=${CHANNEL:-}" \
-        -o "${BUILD}/bin/sitestation-linux-${arch}" ./cmd/sitestation)
+        -o "${BUILD}/bin/fnsite-linux-${arch}" ./cmd/fnsite)
 }
 
 package() {
     local version="$1" arch="$2"
     local platform
     platform="$(platform_of "${arch}")"
-    local bin="${BUILD}/bin/sitestation-linux-${arch}"
+    local bin="${BUILD}/bin/fnsite-linux-${arch}"
     [ -f "${bin}" ] || die "找不到 ${bin}，先执行 scripts/build.sh backend ${version} ${arch}"
 
-    local stage="${BUILD}/stage-${arch}/sitestation"
+    local stage="${BUILD}/stage-${arch}/fnsite"
     rm -rf "${BUILD}/stage-${arch}"
     mkdir -p "$(dirname "${stage}")"
     # fnpack 要求打包目录以应用名命名
     cp -r "${ROOT}/fpk" "${stage}"
     # git 不保存空目录，fnpack 会检查 wizard/
     mkdir -p "${stage}/app/bin" "${stage}/wizard"
-    cp "${bin}" "${stage}/app/bin/sitestation"
-    chmod 755 "${stage}/app/bin/sitestation" "${stage}"/cmd/*
+    cp "${bin}" "${stage}/app/bin/fnsite"
+    chmod 755 "${stage}/app/bin/fnsite" "${stage}"/cmd/*
     # LICENSE 不放打包目录根下：fnOS 会把根目录的 LICENSE 当作用户协议，安装时弹出让用户同意。
     cp "${ROOT}/LICENSE" "${stage}/app/LICENSE"
     cp "${ROOT}/NOTICE" "${stage}/app/NOTICE"
@@ -90,12 +90,12 @@ package() {
         echo "提示：没有设置 FNPACK_KEY / FNPACK_CERT，生成未签名的包（仅供调试）" >&2
     fi
 
-    (cd "$(dirname "${stage}")" && "${FNPACK}" build -d sitestation "${sign[@]}")
+    (cd "$(dirname "${stage}")" && "${FNPACK}" build -d fnsite "${sign[@]}")
     local out
     out="$(find "$(dirname "${stage}")" -maxdepth 1 -name '*.fpk' | head -n 1)"
     [ -n "${out}" ] || die "fnpack 没有生成 fpk"
-    mv "${out}" "${BUILD}/sitestation_${version}_${platform}.fpk"
-    echo "生成：${BUILD}/sitestation_${version}_${platform}.fpk"
+    mv "${out}" "${BUILD}/fnsite_${version}_${platform}.fpk"
+    echo "生成：${BUILD}/fnsite_${version}_${platform}.fpk"
 }
 
 cmd="${1:-}"; shift || true

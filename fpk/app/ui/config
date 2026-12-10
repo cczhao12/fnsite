@@ -1,13 +1,13 @@
 {
     ".url": {
-        "sitestation.main": {
-            "title": "站点管理",
+        "fnsite.main": {
+            "title": "HTTPS 网关",
             "icon": "images/icon_{0}.png",
             "type": "iframe",
             "protocol": "",
-            "gatewayPrefix": "/app/sitestation",
+            "gatewayPrefix": "/app/fnsite",
             "gatewaySocket": "app.sock",
-            "url": "/app/sitestation/",
+            "url": "/app/fnsite/",
             "allUsers": false,
             "control": { "accessPerm": "readonly" }
         }

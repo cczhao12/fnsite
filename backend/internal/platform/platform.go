@@ -15,7 +15,7 @@ type User struct {
 
 type Platform interface {
 	DataDir() string
-	// BasePath 例如 "/app/sitestation"，不带结尾斜杠。
+	// BasePath 例如 "/app/fnsite"，不带结尾斜杠。
 	BasePath() string
 	// Listen 的实现方负责限制谁能连接。
 	Listen() (net.Listener, error)

@@ -21,9 +21,9 @@ import (
 	_ "github.com/caddy-dns/cloudflare"
 	_ "github.com/caddy-dns/tencentcloud"
 
-	_ "sitestation/internal/dnscheck"
+	_ "fnsite/internal/dnscheck"
 
-	"sitestation/internal/caddycfg"
+	"fnsite/internal/caddycfg"
 )
 
 type CertEvent struct {

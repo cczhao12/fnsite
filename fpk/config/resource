@@ -1,6 +1,6 @@
 {
   "api-scope": ["trim.file.sharedAccess"],
   "data-share": {
-    "shares": [{ "name": "sitestation/certs" }]
+    "shares": [{ "name": "fnsite/certs" }]
   }
 }
