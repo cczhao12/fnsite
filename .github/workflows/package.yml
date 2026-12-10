@@ -1,0 +1,99 @@
+name: package
+
+# 每次推到 main 就产出一个可直接下载的 .fpk（未签名，仅供测试）。
+# 正式发布用 tag（release.yml），需要 FNPACK_KEY / FNPACK_CERT 才会签名。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'fpk/**'
+      - 'scripts/**'
+      - '.github/workflows/package.yml'
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: '1.27.1'
+  NODE_VERSION: '22'
+  FNPACK_VERSION: '1.3.3'
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: bash scripts/build.sh web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webui
+          path: backend/internal/webui/dist/
+          if-no-files-found: error
+          retention-days: 2
+
+  backend:
+    needs: web
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: backend/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui
+          path: backend/internal/webui/dist/
+      - name: 编译
+        run: bash scripts/build.sh backend 0.1.${{ github.run_number }} amd64
+      - name: 自检
+        run: ./build/bin/fnsite-linux-amd64 version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-amd64
+          path: build/bin/
+          if-no-files-found: error
+          retention-days: 2
+
+  package:
+    needs: backend
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-amd64
+          path: build/bin/
+      - name: 下载 fnpack
+        run: |
+          curl -fsSL -o /usr/local/bin/fnpack \
+            "https://static2.fnnas.com/fnpack/fnpack-${FNPACK_VERSION}-linux-amd64"
+          chmod +x /usr/local/bin/fnpack
+          fnpack --version || true
+      - name: 打包（未签名）
+        run: |
+          if [ -n "${{ secrets.FNPACK_KEY }}" ] && [ -n "${{ secrets.FNPACK_CERT }}" ]; then
+            echo "检测到签名证书，将签名打包"
+            printf '%s\n' "${{ secrets.FNPACK_KEY }}" > "${RUNNER_TEMP}/developer.key"
+            printf '%s\n' "${{ secrets.FNPACK_CERT }}" > "${RUNNER_TEMP}/developer.crt"
+            export FNPACK_KEY="${RUNNER_TEMP}/developer.key" FNPACK_CERT="${RUNNER_TEMP}/developer.crt"
+          else
+            echo "没有签名证书，产出未签名包（仅供测试）"
+          fi
+          bash scripts/build.sh package "0.1.${{ github.run_number }}" amd64
+          sha256sum build/*.fpk > build/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fpk
+          path: |
+            build/*.fpk
+            build/SHA256SUMS.txt
+          retention-days: 14
