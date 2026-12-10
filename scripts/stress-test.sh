@@ -38,8 +38,17 @@ for _ in $(seq 1 40); do
 done
 curl --noproxy "*" -fsS "http://${ADMIN}/api/v1/ping" >/dev/null || fail "管理面没起来"
 
+# 等 run 与 core 都在（core 由 run 启动，有先后）
+for _ in $(seq 1 20); do
+  [ "$(count)" = "2" ] && break
+  sleep 0.5
+done
+if [ "$(count)" != "2" ]; then
+  echo "   run.log："; tail -20 "${DATA}/run.log"
+  echo "   当前进程："; pgrep -af "${BIN}" || true
+  fail "期望 run+core 两个进程，实际 $(count)"
+fi
 BEFORE=$(pids_of)
-[ -n "${BEFORE}" ] || fail "没有找到进程"
 echo "   启动后 PID: ${BEFORE}"
 
 STARTED_LINES_BEFORE=$(grep -c "已启动" "${DATA}/run.log" 2>/dev/null || echo 0)
@@ -66,13 +75,13 @@ info "断言 2：没有新的「已启动」日志"
 [ "${STARTED_LINES_BEFORE}" = "${STARTED_LINES_AFTER}" ] || fail "出现重启日志（${STARTED_LINES_BEFORE} → ${STARTED_LINES_AFTER}）"
 echo "   无重启日志 ✅"
 
-info "断言 3：快照一次变更一条"
+info "断言 3：快照一次一条，且滚动上限 10"
 SNAPS=$(curl --noproxy "*" -fsS "http://${ADMIN}/api/v1/snapshots" | python -c "import json,sys;print(len(json.load(sys.stdin).get('snapshots') or []))")
-# 12 次写入 = 12 份快照（首份状态为空，Save 时快照的是“上一版”），允许 ±1 的边界差异
-if [ "${SNAPS}" -lt 11 ] || [ "${SNAPS}" -gt 13 ]; then
-  fail "快照数量异常：${SNAPS}（期望 12±1）"
+# 12 次写入 > 上限 10 → 应被裁剪到正好 10 份（一次变更一条，超出按时间从旧到新丢弃）
+if [ "${SNAPS}" -ne 10 ]; then
+  fail "快照数量应为 10（滚动上限），实际 ${SNAPS}"
 fi
-echo "   ${SNAPS} 份 ✅（上限 20，超出自动裁剪）"
+echo "   10 份 ✅（一次变更一条 + 超出裁剪）"
 
 info "断言 4：最新写入已生效"
 COUNT=$(curl --noproxy "*" -fsS "http://${ADMIN}/api/v1/sites" | python -c "import json,sys;print(len(json.load(sys.stdin).get('sites') or []))")
