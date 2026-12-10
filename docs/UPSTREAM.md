@@ -22,7 +22,7 @@ fnSite 的 **fnOS 平台适配层与打包/构建骨架** 派生自 Site Station
 | `fpk/cmd/main` | 启停脚本（`setpriv` 降权 + 保留 `net_bind_service`） | 二进制名改为 `fnsite` |
 | `fpk/cmd/*`、`fpk/wizard/*`、`fpk/app/ui/*` | 安装/升级/卸载回调、卸载向导、桌面入口 | 应用名与标题改名 |
 | `backend/internal/platform/fnos/` | 统一网关 socket、`SO_PEERCRED` 校验、`X-Trim-*` 鉴权、openapi、数据共享 | 仅 import 路径 |
-| `backend/internal/engine/` | 内嵌 Caddy 的 `Load` 串行化与证书事件桥 | 仅 import 路径 |
+| `backend/internal/engine/` | 内嵌 Caddy 的 `Load` 串行化与证书事件桥 | 去掉 fileserver/filestorage/caddy-dns，补 headers/requestbody/logging 模块（配置生成变了，所需模块也随之变化） |
 | `backend/internal/dnscheck/` | 加验证记录后直接问权威服务器（绕开递归 DNS 否定缓存） | 新增导出函数 `WaitForTXT`，供 `internal/acme` 复用；已在文件头标注 Changed for fnSite |
 | `backend/internal/webui/` | 前端资源 `go:embed` | 无 |
 | `scripts/build.sh`、`scripts/release-notes.sh` | 构建与发布日志 | 产物名改为 `fnsite` |
@@ -43,7 +43,7 @@ fnSite 的 **fnOS 平台适配层与打包/构建骨架** 派生自 Site Station
 | `backend/internal/acme/` | Caddy 按“名字”托管多张证书 | 该模型导致裸域不进入 SAN（委托书 3.5-5）；改用 acmez `ObtainCertificateForSANs`：一条记录 = 一次订单 = 一张证书含全部标识，签发后校验 SAN |
 | `backend/internal/caddycfg/` | 单上游、单证书选择 | 需按新模型生成多上游/健康检查/路径分流/ACL/跳转/HSTS 配置 |
 | `backend/internal/admin/`、`server/` | 单进程 API | 改为 admin/core 双角色，管理面与转发面用 `core.sock` 通信 |
-| `frontend/` | 站点/证书页 | 字段与交互按新模型重做（骨架与主题继承） |
+| `frontend/` | Vue3 + Element Plus 前端 | 未继承：按新 API 重写为无 UI 框架的轻量 SPA（网关前缀、五种页面、移动端布局） |
 
 ## 与上游保持距离的纪律
 

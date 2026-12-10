@@ -21,7 +21,24 @@
 - Cloudflare Token 的 DNS 写权限（建/读/删 TXT）实测通过。
 - 签发后域名下无残留 `_acme-challenge` 记录（清理链路实测）。
 
+- `internal/engine`：只保留必要 Caddy 模块（http / headers / requestbody / reverseproxy / tls / events / logging），
+  去掉 fileserver、filestorage 与 caddy-dns（证书改由 acmez 直接申请）。
+- `internal/caddycfg`：state → Caddy JSON 生成器（端口分组、按 host 分流、跳转、HSTS、请求体上限、
+  真实 IP 头、多上游 + 健康检查 + 负载均衡、路径分流、IP 白黑名单、WS 开关、证书池按站点收敛）。
+- `internal/core`：数据面进程，内嵌 Caddy + `core.sock` 命令通道；每次生效的配置会留一份到 `logs/last-config.json`。
+- `internal/admin`：管理 API（站点/证书/凭据/快照/日志/设置/概览/客户端配置生成）、app.sock 鉴权、
+  凭据加密读写、异步签发与续期调度、共享目录同步、通知渠道（Webhook/Bark/Telegram）。
+- `cmd/fnsite`：`run`（监督 core+admin，崩了退避重启）/ `admin` / `core` / `version` / `doctor`。
+- `internal/platform/dev`：非 fnOS 环境的开发平台，便于本机联调（生产不启用）。
+- 前端：Vue3 + Vite 重写（概览/站点/证书/日志/设置），移动端底部导航、明暗主题跟随系统。
+- `scripts/smoke.sh`：端到端冒烟（自签 + HTTPS 反代 + HSTS + 访问日志 + 快照回滚 + UI 资源）。
+- `.github/workflows/ci.yml`：gofmt / vet / 单测 / 前端类型检查 / 双架构交叉编译。
+
 ### Fixed
+- Caddy v2.11 的日志配置：访问日志输出移到顶层 `logging`，server 上只保留开关；同时修正
+  `roll_keep_for`→`roll_size_mb`/`roll_keep_days`（旧写法直接导致 Caddy 拒绝整个配置）。
+- 补齐 `http.handlers.headers` / `http.handlers.request_body` 模块注册，否则首次下发配置就被拒绝。
+- Windows 下 unix socket 的 chmod/删除限制：本地调试改用 `FNSITE_CORE_ADDR` 走 TCP 回环。
 - **挑战记录清理按 challenge token 记账**：裸域与泛域名的 DNS-01 记录同名
   （都是 `_acme-challenge.<域>`），原先用域名做键，第二条挑战会覆盖第一条的记账，
   导致每次签发漏删一条 TXT（真实签发后实测到 2 条残留，已修并加回归用例）。

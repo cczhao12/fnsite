@@ -564,3 +564,22 @@ func (s *State) HostsUsingCert(certID string) []string {
 	}
 	return out
 }
+
+// EnabledPorts 返回启用站点占用的监听端口（去重升序），供状态展示与端口冲突检测。
+func (s *State) EnabledPorts() []int {
+	seen := map[int]bool{}
+	var out []int
+	for _, site := range s.Sites {
+		if !site.Enabled {
+			continue
+		}
+		for _, p := range []int{site.Port, site.HTTPPort} {
+			if p > 0 && !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+	}
+	sort.Ints(out)
+	return out
+}

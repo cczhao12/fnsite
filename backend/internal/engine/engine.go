@@ -1,4 +1,7 @@
 // Package engine 在进程内运行 Caddy（内核）。只导入需要的模块，不导入 modules/standard。
+//
+// Changed for fnSite: 去掉 fileserver/filestorage 与 caddy-dns 系模块（证书由 admin 侧
+// 用 acmez 申请，Caddy 只加载现成证书文件），加上 modules/logging（访问日志写文件）。
 package engine
 
 import (
@@ -12,16 +15,11 @@ import (
 
 	_ "github.com/caddyserver/caddy/v2/modules/caddyevents"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp"
-	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/fileserver"
+	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/headers"
+	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/requestbody"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/reverseproxy"
 	_ "github.com/caddyserver/caddy/v2/modules/caddytls"
-	_ "github.com/caddyserver/caddy/v2/modules/filestorage"
-
-	_ "github.com/caddy-dns/alidns"
-	_ "github.com/caddy-dns/cloudflare"
-	_ "github.com/caddy-dns/tencentcloud"
-
-	_ "fnsite/internal/dnscheck"
+	_ "github.com/caddyserver/caddy/v2/modules/logging"
 
 	"fnsite/internal/caddycfg"
 )

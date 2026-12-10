@@ -58,7 +58,7 @@ start_process() {
     HOME="${TRIM_PKGVAR}/home" setpriv --reuid="${TRIM_USERNAME}" --regid="${TRIM_GROUPNAME}" --init-groups \
         --inh-caps=-all,+net_bind_service --ambient-caps=-all,+net_bind_service \
         --bounding-set=-all,+net_bind_service --no-new-privs \
-        /bin/sh -c 'exec "$0" >>"$1" 2>&1' "${BIN}" "${LOG_FILE}" </dev/null &
+        /bin/sh -c 'exec "$0" "$1" >>"$2" 2>&1' "${BIN}" run "${LOG_FILE}" </dev/null &
 
     local count=0
     while [ $count -lt 10 ]; do

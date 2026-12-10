@@ -292,3 +292,47 @@ func writeAtomic(path string, data []byte, perm os.FileMode) error {
 	}
 	return nil
 }
+
+// RollbackLast 把最新快照写回 state.json（用于“配置生效失败自动回滚”）。
+// 与 Restore 的差别：不额外生成快照（回滚本身是一次错误恢复，不需要历史记录噪声）。
+func (s *Store) RollbackLast(actor string) (*model.State, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snaps, err := s.listSnapshotsLocked()
+	if err != nil {
+		return nil, err
+	}
+	if len(snaps) == 0 {
+		return nil, errors.New("没有可用快照")
+	}
+	raw, err := os.ReadFile(s.snapshotPath(snaps[0].ID))
+	if err != nil {
+		return nil, fmt.Errorf("读取快照失败：%w", err)
+	}
+	st, err := decodeState(raw)
+	if err != nil {
+		return nil, fmt.Errorf("快照内容损坏：%w", err)
+	}
+	if err := writeAtomic(s.statePath(), raw, 0o600); err != nil {
+		return nil, err
+	}
+	st.Normalize()
+	return st, nil
+}
+
+// CertDir 返回某张证书的落盘目录。
+func (s *Store) CertDir(certID string) string { return filepath.Join(s.CertsDir(), certID) }
+
+// CertFiles 返回证书文件的绝对路径与是否就绪。
+func (s *Store) CertFiles(certID string) (certFile, keyFile string, ok bool) {
+	dir := s.CertDir(certID)
+	certFile = filepath.Join(dir, "fullchain.pem")
+	keyFile = filepath.Join(dir, "privkey.pem")
+	if _, err := os.Stat(certFile); err != nil {
+		return certFile, keyFile, false
+	}
+	if _, err := os.Stat(keyFile); err != nil {
+		return certFile, keyFile, false
+	}
+	return certFile, keyFile, true
+}

@@ -1,65 +1,101 @@
 # fnSite · 飞牛 fnOS 的 HTTPS 网关
 
-> 单端口按域名分流，证书全自动，开源可自编译。fnOS 原生应用（无 Docker，常驻进程不以 root 运行）。
+> 单端口按域名分流，证书全自动，开源可自编译。fnOS 原生应用：无 Docker，常驻进程不以 root 运行。
 
-**Status: M1 开发中（证书模块）。** 当前仓库可编译、地基包有单测；应用尚不能安装运行。
+**状态：可安装试用（M1–M5 主体完成）。** 后端、前端、打包脚本、CI 都在仓库里；`.fpk` 由 GitHub Actions 或本机 Linux 环境产出。
+本地已通过的端到端验证见 `scripts/smoke.sh`（TLS 反代、SAN 完整性、HSTS、访问日志、快照回滚、UI 资源）。
 
-English: fnSite is a native fnOS app that terminates HTTPS on a single port, routes by hostname to services on your NAS or LAN, and manages Let's Encrypt certificates (wildcard + apex in one cert) automatically. It embeds the Caddy core, runs as a non-root uid, and is fully buildable from source with GitHub Actions.
+English: fnSite is a native fnOS app that terminates HTTPS on a single port, routes by hostname to services on your NAS or LAN, and manages Let's Encrypt certificates automatically — **wildcard and apex in one certificate**, which is what most Caddy-based tools get wrong. It embeds the Caddy core, runs as a non-root uid, and builds entirely from source.
 
-## 为什么做这个
+## 功能
 
-原先的方案是「Docker 里的 nginx + 宿主机 acme.sh」：能用，但加一个服务要手写 conf、改证书范围、手动 reload；证书状态只能命令行查；改坏无快照可回滚。fnSite 把这些变成三个表单。
+| 模块 | 现在能做什么 |
+|---|---|
+| 证书 | DNS-01 自动签发（Cloudflare / 阿里云 / 腾讯云），**一条记录 = 一次订单 = 一张证书含全部标识**，签发后比对 SAN，缺一即报错；到期前 30 天自动续期并热加载；导入 PEM（校验配对/覆盖/过期）；内置 CA 自签并可下载根证书；导出需输入证书名二次确认并写审计 |
+| 站点 | 域名 → NAS 或局域网服务；每站点独立端口（443 可共享，按 SNI 分流）；证书自动匹配或手动绑定；HTTP→HTTPS 跳转（独立端口）；HSTS；请求体上限；客户端真实 IP 头（XFF / X-Real-IP / 不加）；WebSocket 自动透传或关闭；多上游 + 健康检查 + 加权轮询；路径前缀分流；IP 白/黑名单 |
+| 可观测 | 访问日志（域名/状态/耗时/来源 IP，UI 可筛选）；证书与操作事件审计；概览页待处理项（缺证书、快到期、签发失败） |
+| 安全 | DNS 凭据 AES-256-GCM 加密，AAD 绑定 ID，主密钥与密文分离；管理面只经飞牛统一网关（`app.sock`，仅对端 uid=0）；非管理员只读；配置每次修改前快照，保留 20 份可一键回滚 |
+| 配网 | 一键生成 AdGuard Home 重写与 mihomo（DIRECT 规则 + nameserver-policy）片段 |
 
-## 三步开始（M6 后可用）
+**有意不做**（理由见 `docs/M0-方案设计.md` §6）：DDNS（用飞牛自带）、TCP/UDP 转发、NTRIP/RTK 直通。
 
-1. **DNS 凭据**：填入 Cloudflare / 阿里云 / 腾讯云的 API Token，保存时自动测试连通。
-2. **证书**：选一个域名填 `example.com` 与 `*.example.com`，一次签发签进同一张证书（SAN 完整），到期前 30 天自动续期并热加载。
-3. **站点**：填 `域名:443 → http://127.0.0.1:8000`，按域名自动匹配证书，可选 HTTP 跳转、HSTS、路径分流、多上游、IP 白名单。
+## 三步开始
 
-## 数据与目录
+1. **DNS 凭据**：填入 Cloudflare Token / 阿里云 AK / 腾讯云密钥，保存时会真实写一条 `_fnsite-selftest` TXT 再删掉——能读不代表能写，这一步专门验证写权限。
+2. **证书**：填 `example.com` 与 `*.example.com`，一次签发签进同一张证书（SAN 完整）；到期前自动续期。
+3. **站点**：填 `域名:443 → http://127.0.0.1:8000`，保存即生效（失败自动回滚并说明原因）。
+
+## 数据目录
 
 ```
 @appdata/fnsite/
-├─ state.json            唯一配置来源（含快照历史索引）
-├─ snapshots/            每次修改前的多版本快照（保留 20 份，可一键回滚）
+├─ state.json            唯一配置来源
+├─ snapshots/            每次修改前的快照（保留 20 份）
 ├─ secrets/master.key    AES-256 主密钥（0600）
-├─ secrets/cred/*.bin    DNS 凭据密文（AES-256-GCM，AAD 绑定 ID）
-├─ certs/<cert_id>/      各证书 fullchain.pem / privkey.pem
-├─ certs-share/          经“文件管理”共享给其它容器的副本（可选开启）
-├─ logs/access-*.jsonl   访问日志（按天轮转）
+├─ secrets/cred/*.bin    DNS 凭据密文
+├─ certs/<cert_id>/      fullchain.pem / privkey.pem
+├─ logs/access.jsonl     访问日志（Caddy 滚动，20MB × 8）
 ├─ logs/events.jsonl     证书事件 + 操作审计
+├─ logs/last-config.json 最近一次生效的 Caddy 配置（排障用）
 └─ caddy/                内嵌 Caddy 的 HOME/XDG
 ```
 
-**备份就备份 `@appdata/fnsite/`。** 只备份密文时请连 `secrets/master.key` 一起备份，否则凭据不可恢复。
-`cert-share/` 内是**明文私钥**，仅在你显式开启时存在，请自行控制该目录的访问权限。
+**备份就备份 `@appdata/fnsite/`**；只备份密文时必须连 `secrets/master.key` 一起，否则凭据不可恢复。
+
+若开启「同步到文件管理」，证书会写到 `文件管理 › 应用文件 › fnsite › certs/<域名>/`（私钥 0600，内容是**明文私钥**，请自行控制访问）。
+
+## 构建
+
+```bash
+bash scripts/build.sh web                  # 前端 → backend/internal/webui/dist
+bash scripts/build.sh backend 0.1.0 amd64  # 交叉编译 Linux 二进制
+bash scripts/build.sh package 0.1.0 amd64  # 需要 Linux 版 fnpack
+```
+
+本地开发（不需要 fnOS）：
+
+```bash
+cd backend && go build -o ../build/fnsite ./cmd/fnsite
+../build/fnsite core  --data ./dev-data &
+FNSITE_CORE_ADDR=127.0.0.1:18788 ../build/fnsite admin --data ./dev-data --addr 127.0.0.1:8787
+# 打开 http://127.0.0.1:8787
+```
+
+`bash scripts/smoke.sh` 会起一套完整环境做端到端验证（自签证书 + HTTPS 反代 + 日志 + 回滚 + UI）。
+
+## 架构
+
+```
+浏览器 ─→ fnOS 网关(nginx → trim_http_cgi, uid 0) ─unix app.sock(0666, 校验 SO_PEERCRED)─→ fnsite admin
+                                                                                            │ core.sock(0600)
+内网设备 ─https://域名:443─────────────→ fnsite core（内嵌 Caddy，非 root，仅 net_bind_service）←┘
+                                              │ proxy_pass
+                                              ▼
+                                    127.0.0.1:8000 / 192.168.6.x:端口
+```
+
+- **admin**：管理 API、ACME（acmez + libdns）、状态与密钥；不监听任何对外端口。
+- **core**：只做 TLS 终止与转发，不持有任何秘密（除证书私钥）；配置由 admin 生成后经 `core.sock` 下发，`caddy.Load` 失败自动回滚。
 
 ## 与 Site Station 的关系
 
-fnSite 的 **fnOS 平台适配层、打包脚本、CI 骨架**派生自 [Site Station](https://github.com/mrxxaxx/sitestation)（Apache-2.0），
-证书、存储、站点模型、管理 API 为重写。详见 [`docs/UPSTREAM.md`](docs/UPSTREAM.md)。
+fnOS 平台适配层、打包脚本、CI 骨架派生自 [Site Station](https://github.com/mrxxaxx/sitestation)（Apache-2.0），
+证书、存储、站点模型、管理 API、前端为重写。溯源与逐文件边界见 [`docs/UPSTREAM.md`](docs/UPSTREAM.md)。
 
-差异要点（相对 sitestation v0.1.0）：
-
-| 方面 | sitestation | fnSite |
+| 方面 | Site Station v0.1.0 | fnSite |
 |---|---|---|
-| 证书 SAN | 通配符与裸域可能不同证书 | 一次签发一张证书含全部标识，签发后校验 SAN 并报错 |
+| 证书 SAN | 通配符与裸域可能落成两张证书 | 一次订单一张证书含全部标识，签发后校验，缺一即失败 |
 | 凭据存储 | 明文 JSON | AES-256-GCM，AAD 绑定，密钥分离 |
 | 配置回滚 | 单份 `.bak` 兜底 | 20 份历史快照，UI 一键回滚 |
-| 站点 | 单上游 | 多上游 + 健康检查 + 加权轮询、路径分流、IP 白名单 |
-| 客户端配网 | 无 | 一键生成 AdGuard rewrite / mihomo 规则片段 |
-| DDNS / TCP-UDP 转发 / NTRIP | 无 | 无（有意不做，理由见 `docs/M0-方案设计.md` §6） |
+| 站点 | 单上游 | 多上游 + 健康检查 + 负载均衡、路径分流、IP 白名单、独立跳转端口 |
+| 客户端配网 | 无 | 生成 AGH / mihomo 片段 |
 
-## 从源码构建
+## 已知限制
 
-```bash
-bash scripts/build.sh web                 # 前端 → backend/internal/webui/dist
-bash scripts/build.sh backend 0.1.0 amd64 # 交叉编译 Linux amd64
-bash scripts/build.sh package 0.1.0 amd64 # 需要 Linux 版 fnpack
-```
-
-打 tag（`v*`）时 GitHub Actions 自动产出 `.fpk` 并附 SHA256 到 Release。
-**未签名包仅供调试**，正式安装请使用签名包。
+- 发布包**未签名**（`fnpack --nosign`），仅供测试；要正式安装需在 `developer.fnnas.com` 申请开发者证书，再设置 `FNPACK_KEY` / `FNPACK_CERT` 打包。
+- arm64 为交叉编译 + 实验性，未在真机验证；x86_64 为当前目标。
+- 通知渠道支持 Webhook / Bark / Telegram；飞牛系统通知的开放 API 尚未确认，暂未接入。
+- 证书绑定（手动指定）要求同一 `域名:端口` 只有一张证书——这是 Caddy 全局证书池的现实约束，UI 会阻止冲突。
 
 ## 许可
 
