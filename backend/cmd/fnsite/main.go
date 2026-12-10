@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
@@ -45,6 +46,12 @@ var (
 )
 
 func main() {
+	// 常驻进程默认 GOGC=100（堆长到存活对象的 2 倍），对「配好就不动」的网关没意义。
+	// 调到 50：实测级收益是每个进程少几 MB～十几 MB，代价是 GC 更频繁（CPU 仍是 0% 量级）。
+	// 也可用环境变量覆盖，便于现场对比。
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
+	}
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(2)
@@ -61,10 +68,14 @@ func main() {
 	case "run":
 		err = run(ctx)
 	case "admin":
-		procguard.WatchParent(ctx)
+		if os.Getenv("FNSITE_CHILD") == "1" {
+			procguard.WatchParent(ctx)
+		}
 		err = runAdmin(ctx, os.Args[2:])
 	case "core":
-		procguard.WatchParent(ctx)
+		if os.Getenv("FNSITE_CHILD") == "1" {
+			procguard.WatchParent(ctx)
+		}
 		err = runCore(ctx, os.Args[2:])
 	default:
 		usage()
@@ -102,13 +113,11 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("无法定位自身可执行文件：%w", err)
 	}
-
-	// 单实例锁：fnOS 的启停脚本若误判「没在运行」会重复 start，
-	// 这里兜住，绝不叠加第二套 core/admin。
 	dir, err := resolveDataDir("")
 	if err != nil {
 		return err
 	}
+	// 单实例锁：启停脚本若误判「没在运行」会重复 start，这里兜住。
 	lock, err := runlock.Acquire(filepath.Join(dir, "run.lock"))
 	if err != nil {
 		if errors.Is(err, runlock.ErrHeld) {
@@ -119,6 +128,9 @@ func run(ctx context.Context) error {
 	}
 	defer lock.Release()
 
+	// 结构：本进程 = 管理面(admin) + core 的监督者；core 单独进程，只做转发。
+	// 这样比「run 再拉 admin」少一个 Go 运行时（现场实测约 37MB），
+	// 也少一层「父进程被强杀后留孤儿」的链路。
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -126,16 +138,17 @@ func run(ctx context.Context) error {
 		supervise(ctx, self, "core")
 	}()
 
-	// 让数据面先把端口绑上，再起控制面
+	// 让数据面先把端口绑上，再开管理 API
 	select {
 	case <-ctx.Done():
 		wg.Wait()
 		return nil
 	case <-time.After(800 * time.Millisecond):
 	}
-	supervise(ctx, self, "admin")
+
+	err = serveAdmin(ctx, dir, "")
 	wg.Wait()
-	return nil
+	return err
 }
 
 func supervise(ctx context.Context, self, name string) {
@@ -148,6 +161,8 @@ func supervise(ctx context.Context, self, name string) {
 		cmd := exec.Command(self, name)
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
+		// 只有被监督者拉起的子进程才挂父进程看护；手动执行 fnsite admin 不受影响
+		cmd.Env = append(os.Environ(), "FNSITE_CHILD=1")
 		started := time.Now()
 		if err := cmd.Start(); err != nil {
 			fmt.Fprintf(os.Stderr, "[fnsite] 启动 %s 失败：%v\n", name, err)
@@ -236,6 +251,11 @@ func runAdmin(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	return serveAdmin(ctx, dir, *addr)
+}
+
+// serveAdmin 是控制面的实体（run 与 admin 两个入口共用）。
+func serveAdmin(ctx context.Context, dir, addr string) error {
 	sec, err := secret.New(filepath.Join(dir, "secrets"))
 	if err != nil {
 		return err
@@ -244,7 +264,7 @@ func runAdmin(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	plat, err := platformFor(dir, *addr)
+	plat, err := platformFor(dir, addr)
 	if err != nil {
 		return err
 	}
