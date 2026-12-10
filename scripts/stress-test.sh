@@ -30,7 +30,7 @@ trap cleanup EXIT
 pids_of() { pgrep -f "^${BIN} (run|core)$" 2>/dev/null | sort | tr '\n' ' '; }
 
 info "启动（run = 管理面 + core 子进程）"
-FNSITE_DEV=1 "${BIN}" run >>"${DATA}/run.log" 2>&1 &
+FNSITE_DEV=1 "${BIN}" run --data "${DATA}" --addr "${ADMIN}" >>"${DATA}/run.log" 2>&1 &
 RPID=$!
 for _ in $(seq 1 40); do
   curl --noproxy "*" -fsS "http://${ADMIN}/api/v1/ping" >/dev/null 2>&1 && break

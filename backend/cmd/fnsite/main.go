@@ -66,7 +66,7 @@ func main() {
 	case "doctor":
 		doctor()
 	case "run":
-		err = run(ctx)
+		err = run(ctx, os.Args[2:])
 	case "admin":
 		if os.Getenv("FNSITE_CHILD") == "1" {
 			procguard.WatchParent(ctx)
@@ -108,12 +108,17 @@ func usage() {
 // 关键：不能用 cmd.Wait() 直接阻塞在循环里——那样 ctx 被取消（收到停止信号）时，
 // 监督进程会卡在 Wait 上，既发不出信号给子进程、又退不出来，父子互相死等。
 // 所以 Wait 放到 goroutine，循环用 select 同时等「子进程退出」与「ctx 结束」。
-func run(ctx context.Context) error {
+func run(ctx context.Context, args []string) error {
+	fl := flag.NewFlagSet("run", flag.ExitOnError)
+	dataDir := fl.String("data", "", "数据目录（生产取 TRIM_PKGVAR；本地调试可指定）")
+	addr := fl.String("addr", "", "本地调试时的管理面监听地址，例如 127.0.0.1:18899")
+	_ = fl.Parse(args)
+
 	self, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("无法定位自身可执行文件：%w", err)
 	}
-	dir, err := resolveDataDir("")
+	dir, err := resolveDataDir(*dataDir)
 	if err != nil {
 		return err
 	}
@@ -146,7 +151,7 @@ func run(ctx context.Context) error {
 	case <-time.After(800 * time.Millisecond):
 	}
 
-	err = serveAdmin(ctx, dir, "")
+	err = serveAdmin(ctx, dir, *addr)
 	wg.Wait()
 	return err
 }
