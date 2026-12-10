@@ -37,6 +37,13 @@
   agent 通道禁止导出私钥、证书申请按小时限流；操作以 `actor=agent:<name>` 记入审计。
 
 ### Fixed
+- **进程泄漏（现场高优先级）**：反复「打开/停止/启动」后出现 4 套 run+core+admin（9 进程、365MB），
+  表现为 `core.sock` 被老 core 占着、443 却是新 core 在服务。修法：
+  1. `core`/`admin` 启动时挂「父进程看护」（2 秒轮询 `getppid`，父进程变了就退出），
+     Go 里不能用 `PR_SET_PDEATHSIG`（父线程会迁移，行为不可靠）；
+  2. `fpk/cmd/main` 的 `stop` 改为杀**整组**（run + core + admin），TERM→等待→KILL→再确认；
+  3. `start` 前先清理「没有监督进程、却有 core/admin 残留」的孤儿；
+  4. 新增 `scripts/lifecycle-test.sh`（TERM 停止 / kill -9 强杀 / 重复启动 / 反复启停）并接入 CI。
 - **凭据字段静默丢失**（现场发现）：`api_token` 平铺在顶层时，普通 JSON 解码会忽略它，
   于是存下一份空凭据、直到签发才报「Cloudflare 需要 API Token」。现在
   `readJSON` 改为严格解码（未知字段直接报错并提示 `fields` 写法），

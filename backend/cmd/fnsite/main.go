@@ -29,6 +29,7 @@ import (
 	"fnsite/internal/platform"
 	"fnsite/internal/platform/dev"
 	"fnsite/internal/platform/fnos"
+	"fnsite/internal/procguard"
 	"fnsite/internal/runlock"
 	"fnsite/internal/secret"
 	"fnsite/internal/store"
@@ -60,8 +61,10 @@ func main() {
 	case "run":
 		err = run(ctx)
 	case "admin":
+		procguard.WatchParent(ctx)
 		err = runAdmin(ctx, os.Args[2:])
 	case "core":
+		procguard.WatchParent(ctx)
 		err = runCore(ctx, os.Args[2:])
 	default:
 		usage()

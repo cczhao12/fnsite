@@ -23,6 +23,12 @@ pids() {
     pgrep -u "${TRIM_USERNAME}" -f "^${BIN}( run)?$" 2>/dev/null || true
 }
 
+# 本应用的**全部**进程（run + core + admin）。停止与孤儿清理必须按这个集合杀，
+# 只杀 run 会留下 core/admin（现场因此叠过 4 套）。
+all_pids() {
+    pgrep -u "${TRIM_USERNAME}" -f "^${BIN}( run| core| admin)?$" 2>/dev/null || true
+}
+
 status() {
     [ -n "$(pids)" ]
 }
@@ -44,6 +50,18 @@ fix_owner() {
 start_process() {
     if status; then
         return 0
+    fi
+    # 没有监督进程、却还有 core/admin 残留：上一轮被强杀（平台 kill 或 OOM）留下的孤儿。
+    # 直接起新的会和它们抢 app.sock / 端口，先把残留清干净。
+    local orphans
+    orphans=$(all_pids)
+    if [ -n "${orphans}" ]; then
+        echo "清理上一轮残留进程：$(echo ${orphans} | tr '\n' ' ')"
+        kill -TERM ${orphans} 2>/dev/null
+        sleep 2
+        orphans=$(all_pids)
+        [ -n "${orphans}" ] && kill -KILL ${orphans} 2>/dev/null
+        sleep 1
     fi
     [ -x "${BIN}" ] || fail "找不到程序文件：${BIN}"
     [ "$(id -u)" = "0" ] || fail "cmd/main 需要以 root 执行（检查 config/privilege）"
@@ -75,16 +93,25 @@ start_process() {
 
 stop_process() {
     local p
-    p=$(pids)
+    p=$(all_pids)
     [ -n "${p}" ] || return 0
+    # 先 TERM 整组（run 会带着 core/admin 优雅退出），再把漏掉的补刀
     kill -TERM ${p} 2>/dev/null
     local count=0
-    while status && [ $count -lt 10 ]; do
+    while [ -n "$(all_pids)" ] && [ $count -lt 10 ]; do
         sleep 1
         count=$((count + 1))
     done
-    p=$(pids)
-    [ -n "${p}" ] && kill -KILL ${p} 2>/dev/null
+    p=$(all_pids)
+    if [ -n "${p}" ]; then
+        kill -KILL ${p} 2>/dev/null
+        sleep 1
+    fi
+    # 最后确认：还有残留就写进日志，便于现场排障
+    p=$(all_pids)
+    if [ -n "${p}" ]; then
+        echo "警告：仍有进程未退出：$(echo ${p} | tr '\n' ' ')" >> "${TRIM_TEMP_LOGFILE}" 2>/dev/null
+    fi
     return 0
 }
 
