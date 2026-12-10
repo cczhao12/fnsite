@@ -73,6 +73,14 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			"expires_in": expiresIn, "upstreams": site.Upstreams,
 		})
 	}
+	if strings.TrimSpace(st.Settings.ACMEEmail) == "" {
+		for _, c := range st.Certificates {
+			if c.Source == model.SourceACME {
+				pending = append(pending, "未填写 ACME 邮箱：证书到期/吊销通知收不到（设置 → 基础设置）")
+				break
+			}
+		}
+	}
 	certs := make([]map[string]any, 0, len(st.Certificates))
 	for _, c := range st.Certificates {
 		days := int(c.NotAfter.Sub(now).Hours() / 24)
@@ -433,13 +441,17 @@ func (s *Server) handleCredCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := userOf(r.Context()).Name
 
-	// 先真实测一次：能读不代表能写，必须写一条再删掉
-	latency, testErr := s.testCredential(body)
+	// 有测试域名才真的跑一次（能读不代表能写，必须写一条再删掉）；
+	// 没填就只保存、把状态留成"未测试"，而不是记一条假的"失败"。
 	now := time.Now().UTC()
 	cred := model.Credential{ID: nextID(), Name: body.Name, Provider: body.Provider, CreatedAt: now, UpdatedAt: now}
-	cred.LastTest = &model.TestResult{OK: testErr == nil, At: now, Latency: int(latency.Milliseconds())}
-	if testErr != nil {
-		cred.LastTest.Message = testErr.Error()
+	tested := strings.TrimSpace(body.Domain) != ""
+	if tested {
+		latency, testErr := s.testCredential(body)
+		cred.LastTest = &model.TestResult{OK: testErr == nil, At: now, Latency: int(latency.Milliseconds())}
+		if testErr != nil {
+			cred.LastTest.Message = testErr.Error()
+		}
 	}
 
 	if err := s.cfg.Secrets.PutCredential(cred.ID, body.Fields); err != nil {
@@ -455,7 +467,7 @@ func (s *Server) handleCredCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.events.Add(Event{Actor: actor, Action: "credential.create", Target: cred.Name, Detail: cred.Provider, Result: "ok"})
-	writeJSON(w, http.StatusOK, map[string]any{"id": cred.ID, "test": cred.LastTest})
+	writeJSON(w, http.StatusOK, map[string]any{"id": cred.ID, "tested": tested, "test": cred.LastTest})
 }
 
 func (s *Server) handleCredUpdate(w http.ResponseWriter, r *http.Request) {
@@ -498,9 +510,19 @@ func (s *Server) handleCredUpdate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	latency, testErr := s.testCredential(credBody{Name: cur.Name, Provider: provider, Fields: fields, Domain: body.Domain})
 	now := time.Now().UTC()
 	actor := userOf(r.Context()).Name
+	// 只有显式给了测试域名才真的测；否则保留上一次的测试结果，
+	// 避免"编辑保存"因为没填域名而把凭据标成失败（现场踩过）。
+	var testRes *model.TestResult
+	tested := strings.TrimSpace(body.Domain) != ""
+	if tested {
+		latency, testErr := s.testCredential(credBody{Name: cur.Name, Provider: provider, Fields: fields, Domain: body.Domain})
+		testRes = &model.TestResult{OK: testErr == nil, At: now, Latency: int(latency.Milliseconds())}
+		if testErr != nil {
+			testRes.Message = testErr.Error()
+		}
+	}
 	if err := s.mutate(actor, "修改 DNS 凭据 "+cur.Name, func(st *model.State) error {
 		c, _ := st.FindCredential(id)
 		if c == nil {
@@ -511,9 +533,8 @@ func (s *Server) handleCredUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		c.Provider = provider
 		c.UpdatedAt = now
-		c.LastTest = &model.TestResult{OK: testErr == nil, At: now, Latency: int(latency.Milliseconds())}
-		if testErr != nil {
-			c.LastTest.Message = testErr.Error()
+		if testRes != nil {
+			c.LastTest = testRes
 		}
 		return nil
 	}); err != nil {
@@ -521,7 +542,15 @@ func (s *Server) handleCredUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.events.Add(Event{Actor: actor, Action: "credential.update", Target: cur.Name, Result: "ok"})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "test_ok": testErr == nil, "test_error": errString(testErr)})
+	resp := map[string]any{"ok": true, "tested": tested}
+	if testRes != nil {
+		resp["test_ok"] = testRes.OK
+		resp["test_error"] = testRes.Message
+		if !testRes.OK {
+			resp["warning"] = "已保存，但 DNS 写测试失败；签名/权限问题会导致签发失败"
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleCredDelete(w http.ResponseWriter, r *http.Request) {
@@ -882,13 +911,17 @@ func (s *Server) handleSiteUpsertByHost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	note := "更新站点 " + host
-	if !created {
-		note = "更新站点 " + host
+	if created {
+		note = "新建站点 " + host
 	}
 	if err := s.mutate(actor, note, apply); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.events.Add(Event{Actor: actor, Action: "site.upsert", Target: host, Result: "ok"})
+	action := "site.update"
+	if created {
+		action = "site.create"
+	}
+	s.events.Add(Event{Actor: actor, Action: action, Target: host, Detail: "by-host upsert", Result: "ok"})
 	writeJSON(w, http.StatusOK, map[string]any{"site": saved, "created": created})
 }

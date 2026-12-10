@@ -101,3 +101,24 @@ func TestSaveQuietDoesNotSnapshot(t *testing.T) {
 		t.Fatal("SaveQuiet 没把状态写进磁盘")
 	}
 }
+
+// last_test 变化不算配置变更：不应产生新快照（否则测试一次就挤掉一份历史）。
+func TestLastTestDoesNotCreateSnapshot(t *testing.T) {
+	st := newStore(t)
+	s, _, _ := st.Load()
+	s.Credentials = append(s.Credentials, model.Credential{ID: "c1", Name: "cf", Provider: "cloudflare"})
+	if err := st.Save(s, "加凭据", "t"); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	before, _ := st.Snapshots()
+
+	s2, _, _ := st.Load()
+	s2.Credentials[0].LastTest = &model.TestResult{OK: false, Message: "假的失败"}
+	if err := st.Save(s2, "记录测试结果", "t"); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	after, _ := st.Snapshots()
+	if len(after) != len(before) {
+		t.Fatalf("last_test 变化不应产生快照：%d → %d", len(before), len(after))
+	}
+}

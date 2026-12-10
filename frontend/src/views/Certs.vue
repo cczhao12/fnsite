@@ -134,7 +134,8 @@ function openCred(c?: any) {
     credForm.name = c.name
     credForm.provider = c.provider
     credForm.fields = {}
-    credForm.domain = ''
+    const used = certs.value.find((x: any) => x.credential_id === c.id)
+    credForm.domain = used?.names?.[0] || ''
   } else {
     credForm.id = ''
     credForm.name = ''
@@ -148,9 +149,16 @@ function openCred(c?: any) {
 async function saveCred() {
   if (!credForm.name) return toast('请填写名称', true)
   try {
-    if (credForm.id) await api.updateCredential(credForm.id, { name: credForm.name, provider: credForm.provider, fields: credForm.fields, domain: credForm.domain })
-    else await api.createCredential({ name: credForm.name, provider: credForm.provider, fields: credForm.fields, domain: credForm.domain })
-    toast('已保存（并已测试连通性）')
+    const r = credForm.id
+      ? await api.updateCredential(credForm.id, { name: credForm.name, provider: credForm.provider, fields: credForm.fields, domain: credForm.domain })
+      : await api.createCredential({ name: credForm.name, provider: credForm.provider, fields: credForm.fields, domain: credForm.domain })
+    if (r?.tested === false) {
+      toast('已保存，未测试（填写测试域名后可验证写权限）')
+    } else if (r?.test_ok === false) {
+      toast('已保存，但 DNS 写测试失败：' + (r.test_error || '请检查签名与权限'), true)
+    } else {
+      toast('已保存，DNS 写测试通过')
+    }
     showCred.value = false
     await load()
   } catch (e: any) {
@@ -168,7 +176,8 @@ async function delCred(c: any) {
   }
 }
 async function testCred(c: any) {
-  const domain = prompt('用哪个域名测试 DNS 写权限？（该域需托管在此服务商）', c.last_test?.ok ? '' : '')
+  const used = certs.value.find((x: any) => x.credential_id === c.id)
+  const domain = prompt('用哪个域名测试 DNS 写权限？（该域需托管在此服务商）', used?.names?.[0] || '')
   try {
     const r = await api.testCredential(c.id, domain || '')
     toast(r.ok ? `连通正常（${r.latency_ms} ms）` : r.error, !r.ok)

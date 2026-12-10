@@ -50,10 +50,13 @@ func Build(st *model.State, opt Options) ([]byte, error) {
 		list := byPort[port]
 		// 同一端口按 host 长度倒序：长的先匹配，避免子域被父域规则吃掉。
 		sort.SliceStable(list, func(i, j int) bool { return len(list[i].Host) > len(list[j].Host) })
-		routes := make([]any, 0, len(list))
+		routes := make([]any, 0, len(list)+1)
 		for _, s := range list {
 			routes = append(routes, siteRoute(s))
 		}
+		// 兜底：SNI 命中泛域名证书、但 Host 没有对应站点时，明确回 403，
+		// 而不是给一个空响应（不泄密，但让人摸不着头脑，也容易被扫描器当成服务指纹）。
+		routes = append(routes, fallbackRoute())
 		srv := map[string]any{
 			"listen":          []string{":" + strconv.Itoa(port)},
 			"routes":          routes,
@@ -169,6 +172,19 @@ func siteRoute(s model.Site) map[string]any {
 	return map[string]any{
 		"match":    []any{map[string]any{"host": []string{s.Host}}},
 		"handle":   handle,
+		"terminal": true,
+	}
+}
+
+// fallbackRoute 是每个监听端口的最后一条路由：没有站点匹配就 403。
+func fallbackRoute() map[string]any {
+	return map[string]any{
+		"handle": []any{map[string]any{
+			"handler":     "static_response",
+			"status_code": 403,
+			"body":        "403 该域名未在 fnSite 中配置\n",
+			"headers":     map[string][]string{"Content-Type": {"text/plain; charset=utf-8"}},
+		}},
 		"terminal": true,
 	}
 }

@@ -223,6 +223,14 @@ func sameSemanticState(a, b []byte) bool {
 		return false
 	}
 	sa.UpdatedAt, sb.UpdatedAt = time.Time{}, time.Time{}
+	// last_test 只是运行时观测结果（含时间戳），不代表配置变化；
+	// 不排除它的话，每次"测试凭据"都会挤掉一份真正有用的历史快照。
+	for i := range sa.Credentials {
+		sa.Credentials[i].LastTest = nil
+	}
+	for i := range sb.Credentials {
+		sb.Credentials[i].LastTest = nil
+	}
 	ja, err1 := json.Marshal(sa)
 	jb, err2 := json.Marshal(sb)
 	if err1 != nil || err2 != nil {

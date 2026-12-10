@@ -17,6 +17,7 @@ import (
 // StartBackground 启动后台任务：启动时同步共享目录，之后定期检查续期。
 func (s *Server) StartBackground(ctx context.Context) {
 	s.SyncShare()
+	s.resumePending()
 	go func() {
 		ticker := time.NewTicker(30 * time.Minute)
 		defer ticker.Stop()
@@ -37,6 +38,36 @@ func (s *Server) StartBackground(ctx context.Context) {
 			s.renewDue(ctx)
 		}
 	}()
+}
+
+// resumePending 把上次进程被杀时"卡在签发中"的证书重新入队。
+//
+// 现场场景：签发到一半被 OOM/强杀杀掉 → 记录停在 pending，
+// 而 renewDue 明确跳过 pending，于是这张证书永远不会自动重试。
+func (s *Server) resumePending() {
+	st, _, err := s.cfg.Store.Load()
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	for _, c := range st.Certificates {
+		if c.Source != model.SourceACME || c.Status != model.CertPending {
+			continue
+		}
+		// 刚创建的可能还在跑，给 2 分钟宽限
+		if !c.UpdatedAt.IsZero() && now.Sub(c.UpdatedAt) < 2*time.Minute {
+			continue
+		}
+		s.jobsMu.Lock()
+		_, running := s.jobs[c.ID]
+		s.jobsMu.Unlock()
+		if running {
+			continue
+		}
+		s.events.Add(Event{Actor: "system", Action: "certificate.resume", Target: c.Name,
+			Detail: "上次签发被中断，自动重新入队", Result: "pending"})
+		go s.runIssue(c.ID, "system")
+	}
 }
 
 // renewDue 检查到期时间，触发续期。

@@ -271,3 +271,28 @@ func TestMultiplePortsProduceSeparateServers(t *testing.T) {
 		t.Fatal("ClientIPHeader=none 时不应注入转发头")
 	}
 }
+
+// 每个端口最后应有一条"未匹配就 403"的兜底路由：
+// 防止 SNI 命中泛域名证书但 Host 没有站点时返回空响应。
+func TestFallbackRouteIsLast(t *testing.T) {
+	st := baseState()
+	st.Sites = append(st.Sites, model.Site{
+		ID: "s2", Name: "other", Enabled: true, Host: "other.example.com", Port: 443,
+		Upstreams: []model.Upstream{{URL: "http://127.0.0.1:9001", Weight: 1}},
+		TLS:       model.TLSBinding{Mode: "auto"}, ClientIPHeader: model.IPHeaderNone,
+		WS: model.WSAuto, LB: model.LBDefault, BodyLimitMB: 10,
+	})
+	cfg := build(t, st, Options{})
+	routes := dig(t, cfg, "apps", "http", "servers").(map[string]any)["s443"].(map[string]any)["routes"].([]any)
+	last := routes[len(routes)-1].(map[string]any)
+	if _, hasMatch := last["match"]; hasMatch {
+		t.Fatal("兜底路由不应带 match（要能匹配任何未命中 Host）")
+	}
+	code := dig(t, last, "handle").([]any)[0].(map[string]any)["status_code"]
+	if code.(float64) != 403 {
+		t.Fatalf("兜底应返回 403，实际 %v", code)
+	}
+	if last["terminal"] != true {
+		t.Fatal("兜底路由必须 terminal")
+	}
+}

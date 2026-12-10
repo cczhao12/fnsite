@@ -100,6 +100,14 @@ curl -sS -X POST "$BASE/sites" -H 'Content-Type: application/json' -d '{
 }'
 ```
 
+## 接口约定（容易踩）
+
+- `PUT /api/v1/settings` 是**全量替换**：没传的字段会被写回默认值（`false` / `0` / 空字符串）。
+  脚本或 agent 改单个字段时，请先 `GET /api/v1/state` 取完整 `settings`，改完再整体 PUT。
+- DNS 凭据字段必须放在 `fields` 对象里（`{"provider":"cloudflare","fields":{"api_token":"…"}}`），
+  平铺会返回 `unknown field` 错误——这是有意为之：静默丢凭据比报错伤人。
+- 凭据的「测试」只在显式给了测试域名时才真的执行；没给就只是保存，并标为「未测试」而不是「失败」。
+
 ## 给本机 Agent 的写接口（可选，默认关闭）
 
 设置页 →「本机 agent 接口」→ 启用 → 生成 token（**只显示一次**）。它额外监听 `127.0.0.1:18790`，
