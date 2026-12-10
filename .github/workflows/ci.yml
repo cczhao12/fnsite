@@ -83,4 +83,8 @@ jobs:
             -ldflags "-s -w -X main.version=ci-${{ github.sha }} -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o ../build/fnsite-linux-${{ matrix.arch }} ./cmd/fnsite
       - name: 自检（版本号能打出来才算编对）
-        run: ./build/fnsite-linux-${{ matrix.arch }} version
+        # 只在同架构上执行：arm64 是交叉编译，x64 runner 上跑不了
+        if: matrix.arch == 'amd64'
+        run: ./build/fnsite-linux-amd64 version
+      - name: 确认产物格式
+        run: file build/fnsite-linux-${{ matrix.arch }}
