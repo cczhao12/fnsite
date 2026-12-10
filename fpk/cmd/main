@@ -17,8 +17,10 @@ fail() {
     exit 1
 }
 
+# 不能用 -x（要求整条命令行完全相等）：本应用的进程带参数（run/core/admin），
+# 只匹配监督进程本身 <BIN> run，或早期无参数直接跑的 <BIN>。
 pids() {
-    pgrep -u "${TRIM_USERNAME}" -x -f "${BIN}"
+    pgrep -u "${TRIM_USERNAME}" -f "^${BIN}( run)?$" 2>/dev/null || true
 }
 
 status() {

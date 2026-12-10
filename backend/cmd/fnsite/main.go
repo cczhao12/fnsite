@@ -29,6 +29,7 @@ import (
 	"fnsite/internal/platform"
 	"fnsite/internal/platform/dev"
 	"fnsite/internal/platform/fnos"
+	"fnsite/internal/runlock"
 	"fnsite/internal/secret"
 	"fnsite/internal/store"
 	"fnsite/internal/webui"
@@ -94,6 +95,22 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("无法定位自身可执行文件：%w", err)
 	}
+
+	// 单实例锁：fnOS 的启停脚本若误判「没在运行」会重复 start，
+	// 这里兜住，绝不叠加第二套 core/admin。
+	dir, err := resolveDataDir("")
+	if err != nil {
+		return err
+	}
+	lock, err := runlock.Acquire(filepath.Join(dir, "run.lock"))
+	if err != nil {
+		if errors.Is(err, runlock.ErrHeld) {
+			fmt.Fprintln(os.Stderr, "[fnsite] 已有实例在运行（run.lock 被占用），本次启动忽略")
+			return nil
+		}
+		return fmt.Errorf("获取单实例锁失败：%w", err)
+	}
+	defer lock.Release()
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex

@@ -2,8 +2,12 @@
 
 > 单端口按域名分流，证书全自动，开源可自编译。fnOS 原生应用：无 Docker，常驻进程不以 root 运行。
 
-**状态：可安装试用（M1–M5 主体完成）。** 后端、前端、打包脚本、CI 都在仓库里；`.fpk` 由 GitHub Actions 或本机 Linux 环境产出。
-本地已通过的端到端验证见 `scripts/smoke.sh`（TLS 反代、SAN 完整性、HSTS、访问日志、快照回滚、UI 资源）。
+> **自用说明**：这是本人的自用工具，**不上架任何应用商店或软件仓库**，也不对外发布版本。
+> 仓库里的 GitHub Actions 只做「检查 + 编译 x86 版 + 打一个 .fpk artifact」，不创建 Release。
+> 因此安装包不签名（`fnpack --nosign`）也没关系——只有自己这台 NAS 会装它。
+
+**状态：已在自己 NAS 上安装运行。** 后端、前端、打包脚本、CI 都在仓库里。
+本地端到端验证见 `scripts/smoke.sh`（TLS 反代、SAN 完整性、HSTS、访问日志、快照回滚、UI 资源）。
 
 English: fnSite is a native fnOS app that terminates HTTPS on a single port, routes by hostname to services on your NAS or LAN, and manages Let's Encrypt certificates automatically — **wildcard and apex in one certificate**, which is what most Caddy-based tools get wrong. It embeds the Caddy core, runs as a non-root uid, and builds entirely from source.
 
@@ -46,11 +50,16 @@ English: fnSite is a native fnOS app that terminates HTTPS on a single port, rou
 
 ## 构建
 
+只编 x86（amd64）：
+
 ```bash
 bash scripts/build.sh web                  # 前端 → backend/internal/webui/dist
 bash scripts/build.sh backend 0.1.0 amd64  # 交叉编译 Linux 二进制
 bash scripts/build.sh package 0.1.0 amd64  # 需要 Linux 版 fnpack
 ```
+
+推到 main 后，GitHub Actions 的 `build` 工作流会产出 `fnsite-x86` artifact（`.fpk` + SHA256），
+从 Actions 页面下载即可；**不会生成 Release**。
 
 本地开发（不需要 fnOS）：
 
@@ -90,10 +99,12 @@ fnOS 平台适配层、打包脚本、CI 骨架派生自 [Site Station](https://
 | 站点 | 单上游 | 多上游 + 健康检查 + 负载均衡、路径分流、IP 白名单、独立跳转端口 |
 | 客户端配网 | 无 | 生成 AGH / mihomo 片段 |
 
+（本项目为自用，仓库不发布版本、不提交应用商店；上面的对照只是记录设计差异。）
+
 ## 已知限制
 
-- 发布包**未签名**（`fnpack --nosign`），仅供测试；要正式安装需在 `developer.fnnas.com` 申请开发者证书，再设置 `FNPACK_KEY` / `FNPACK_CERT` 打包。
-- arm64 为交叉编译 + 实验性，未在真机验证；x86_64 为当前目标。
+- 只编译 **x86（amd64）**；arm64 不构建（自用机器是 x86）。
+- 安装包未签名（`fnpack --nosign`）。自用装自己的机器没问题；若哪天想上架，需要在 `developer.fnnas.com` 申请开发者证书并设置 `FNPACK_KEY` / `FNPACK_CERT`（打包脚本已支持，`build.sh` 会自动改用签名）。
 - 通知渠道支持 Webhook / Bark / Telegram；飞牛系统通知的开放 API 尚未确认，暂未接入。
 - 证书绑定（手动指定）要求同一 `域名:端口` 只有一张证书——这是 Caddy 全局证书池的现实约束，UI 会阻止冲突。
 

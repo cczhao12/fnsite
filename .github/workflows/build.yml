@@ -1,0 +1,87 @@
+name: build
+
+# 自用项目：不做发布，只编译 x86 版本并留一个可下载的 .fpk（便于装到 NAS）。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: '1.27.1'
+  NODE_VERSION: '22'
+  FNPACK_VERSION: '1.3.3'
+
+jobs:
+  check:
+    name: 检查（格式 / vet / 单测 / 前端类型）
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: gofmt
+        working-directory: backend
+        run: |
+          unformatted=$(gofmt -l . || true)
+          [ -z "$unformatted" ] || { echo "未格式化："; echo "$unformatted"; exit 1; }
+      - name: go vet + 单测
+        working-directory: backend
+        run: |
+          go vet ./...
+          go test ./... -count=1 -timeout 120s
+      - name: 前端依赖与类型检查
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+
+  package:
+    name: 编译 x86 并打包
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 前端
+        run: bash scripts/build.sh web
+      - name: 编译（仅 amd64 / x86）
+        env:
+          CHANNEL: local
+        run: bash scripts/build.sh backend "0.1.${{ github.run_number }}" amd64
+      - name: 自检
+        run: ./build/bin/fnsite-linux-amd64 version
+      - name: 下载 fnpack
+        run: |
+          curl -fsSL -o /usr/local/bin/fnpack \
+            "https://static2.fnnas.com/fnpack/fnpack-${FNPACK_VERSION}-linux-amd64"
+          chmod +x /usr/local/bin/fnpack
+          fnpack --version || true
+      - name: 打包（未签名，自用）
+        run: |
+          bash scripts/build.sh package "0.1.${{ github.run_number }}" amd64
+          sha256sum build/*.fpk | tee build/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fnsite-x86
+          path: |
+            build/*.fpk
+            build/SHA256SUMS.txt
+          retention-days: 7
