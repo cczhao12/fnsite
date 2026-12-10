@@ -31,7 +31,13 @@ platform_of() {
 build_web() {
     (cd "${ROOT}/frontend" && npm ci --no-fund --no-audit && npm run build)
     local dst="${ROOT}/backend/internal/webui/dist"
-    find "${dst}" -mindepth 1 ! -name .gitkeep -exec rm -rf {} +
+    mkdir -p "${dst}"
+    # 用 shell 通配清理而不是 find -exec：某些环境（MSYS/Windows）会因环境变量过大而执行失败
+    for p in "${dst}"/* "${dst}"/.[!.]*; do
+        [ -e "${p}" ] || continue
+        [ "$(basename "${p}")" = ".gitkeep" ] && continue
+        rm -rf "${p}"
+    done
     cp -r "${ROOT}/frontend/dist/." "${dst}/"
 }
 
