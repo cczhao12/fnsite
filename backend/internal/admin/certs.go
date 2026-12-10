@@ -200,11 +200,24 @@ func (s *Server) finishIssue(certID string, res *acme.Result, issueErr error) {
 		s.events.Add(Event{Actor: "system", Action: "certificate.save_failed", Target: certID, Detail: err.Error(), Result: "error"})
 		return
 	}
+	st, _, _ := s.cfg.Store.Load()
+	certName := certID
+	if st != nil {
+		if c, _ := st.FindCertificate(certID); c != nil {
+			certName = c.Name + "（" + strings.Join(c.Names, ", ") + "）"
+		}
+	}
 	if issueErr != nil {
 		s.events.Add(Event{Actor: "system", Action: "certificate.issue", Target: certID, Detail: issueErr.Error(), Result: "error"})
+		if st != nil && st.Settings.Notify.OnFail {
+			s.notify("证书签发失败", certName+"\n"+issueErr.Error())
+		}
 	} else {
 		s.events.Add(Event{Actor: "system", Action: "certificate.issue", Target: certID,
 			Detail: strings.Join(res.SANActual, ","), Result: "ok"})
+		if st != nil && st.Settings.Notify.OnRenew {
+			s.notify("证书已签发", certName+"\n有效期至 "+res.NotAfter.Format("2006-01-02"))
+		}
 	}
 	s.SyncShare()
 }

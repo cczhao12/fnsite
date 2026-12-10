@@ -22,6 +22,8 @@ func (s *Server) StartBackground(ctx context.Context) {
 		defer ticker.Stop()
 		// 启动后稍等一会儿再查一次，避免和应用启动抢 IO
 		first := time.NewTimer(2 * time.Minute)
+		pruneTicker := time.NewTicker(6 * time.Hour)
+		defer pruneTicker.Stop()
 		defer first.Stop()
 		for {
 			select {
@@ -29,6 +31,8 @@ func (s *Server) StartBackground(ctx context.Context) {
 				return
 			case <-first.C:
 			case <-ticker.C:
+			case <-pruneTicker.C:
+				s.pruneLogs()
 			}
 			s.renewDue(ctx)
 		}
@@ -129,6 +133,36 @@ func (s *Server) SyncShare() {
 			continue // 不是我们建的，不动
 		}
 		os.RemoveAll(dir)
+	}
+}
+
+// pruneLogs 按设置里的保留天数清理滚动出来的访问日志。
+func (s *Server) pruneLogs() {
+	st, _, err := s.cfg.Store.Load()
+	if err != nil {
+		return
+	}
+	days := st.Settings.LogKeepDays
+	if days < 1 {
+		days = 14
+	}
+	cutoff := time.Now().AddDate(0, 0, -days)
+	entries, err := os.ReadDir(s.cfg.Store.LogsDir())
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), "access") || !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
+		full := filepath.Join(s.cfg.Store.LogsDir(), e.Name())
+		info, err := os.Stat(full)
+		if err != nil {
+			continue
+		}
+		if info.ModTime().Before(cutoff) {
+			os.Remove(full)
+		}
 	}
 }
 

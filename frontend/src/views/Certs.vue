@@ -178,8 +178,8 @@ async function testCred(c: any) {
   }
 }
 
-function days(d: any) {
-  if (!d) return '—'
+function days(d: any): number {
+  if (!d) return 0
   return Math.floor((new Date(d).getTime() - Date.now()) / 86400000)
 }
 function cls(d: number) {
