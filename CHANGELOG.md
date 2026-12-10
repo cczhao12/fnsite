@@ -37,6 +37,9 @@
   agent 通道禁止导出私钥、证书申请按小时限流；操作以 `actor=agent:<name>` 记入审计。
 
 ### Changed
+- 快照滚动上限从 20 调回 **10**（与 M0 §5.3 一致），并加 `TestSnapshotRollingCap`：
+  写 25 次后必须只剩 10 份，且保留的是最新 10 份（避免「保留最旧、删掉最新」这类反向裁剪）。
+
 - 未知字段报错按端点给提示：`/credentials` 才提示「字段要放进 fields」，`/sites` 提示
   「上游地址写 upstreams[].url、跳转端口是 http_port」，不再把凭据模板粘到站点错误里。
 - 快照只记「语义上真的变了」的变更：与当前 state 逐字段比较（忽略 updated_at），
@@ -78,6 +81,9 @@
   `_acme-challenge.example.com` 误判成区域，进而向 DNS 服务商要错 zone（生产签发时暴露）。
 
 ### Changed
+- 快照滚动上限从 20 调回 **10**（与 M0 §5.3 一致），并加 `TestSnapshotRollingCap`：
+  写 25 次后必须只剩 10 份，且保留的是最新 10 份（避免「保留最旧、删掉最新」这类反向裁剪）。
+
 - 未知字段报错按端点给提示：`/credentials` 才提示「字段要放进 fields」，`/sites` 提示
   「上游地址写 upstreams[].url、跳转端口是 http_port」，不再把凭据模板粘到站点错误里。
 - 快照只记「语义上真的变了」的变更：与当前 state 逐字段比较（忽略 updated_at），

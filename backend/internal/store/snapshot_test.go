@@ -1,6 +1,8 @@
 package store
 
 import (
+	"os"
+	"strings"
 	"testing"
 
 	"fnsite/internal/model"
@@ -41,6 +43,33 @@ func TestSnapshotSemanticDedupe(t *testing.T) {
 	n3, _ := st.Snapshots()
 	if len(n3) != 1 {
 		t.Fatalf("语义未变不应新增快照，实际 %d（去重失效）", len(n3))
+	}
+}
+
+// 滚动上限：写满之后必须停在 10 份，且保留的是**最新**的 10 份。
+func TestSnapshotRollingCap(t *testing.T) {
+	st := newStore(t)
+	for i := 0; i < 25; i++ {
+		s := sampleState()
+		s.Settings.LogKeepDays = 10 + i
+		if err := st.Save(s, "批量", "t"); err != nil {
+			t.Fatalf("Save %d: %v", i, err)
+		}
+	}
+	snaps, err := st.Snapshots()
+	if err != nil {
+		t.Fatalf("Snapshots: %v", err)
+	}
+	if len(snaps) != 10 {
+		t.Fatalf("应滚动保留 10 份，实际 %d", len(snaps))
+	}
+	// 最新一份快照的内容应是「倒数第二次写入」的状态（log_keep_days = 10+23）
+	raw, err := os.ReadFile(st.snapshotPath(snaps[0].ID))
+	if err != nil {
+		t.Fatalf("读取最新快照失败：%v", err)
+	}
+	if !strings.Contains(string(raw), `"log_keep_days": 33`) {
+		t.Fatalf("裁剪保留了旧快照（最新快照内容不对）")
 	}
 }
 

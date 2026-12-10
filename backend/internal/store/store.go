@@ -24,8 +24,9 @@ import (
 	"fnsite/internal/secret"
 )
 
-// maxSnapshots 是保留的快照数量。
-const maxSnapshots = 20
+// maxSnapshots 是保留的快照数量（与 M0 §5.3「滚动保留 10 份」对齐）。
+// 每次写入前存一份，超出后按时间从旧到新裁剪；20 只是早期实现的值，已改回 10。
+const maxSnapshots = 10
 
 // Snapshot 是一条历史记录（快照文件的元信息）。
 type Snapshot struct {

@@ -18,7 +18,7 @@ English: fnSite is a native fnOS app that terminates HTTPS on a single port, rou
 | 证书 | DNS-01 自动签发（Cloudflare / 阿里云 / 腾讯云），**一条记录 = 一次订单 = 一张证书含全部标识**，签发后比对 SAN，缺一即报错；到期前 30 天自动续期并热加载；导入 PEM（校验配对/覆盖/过期）；内置 CA 自签并可下载根证书；导出需输入证书名二次确认并写审计 |
 | 站点 | 域名 → NAS 或局域网服务；每站点独立端口（443 可共享，按 SNI 分流）；证书自动匹配或手动绑定；HTTP→HTTPS 跳转（独立端口）；HSTS；请求体上限；客户端真实 IP 头（XFF / X-Real-IP / 不加）；WebSocket 自动透传或关闭；多上游 + 健康检查 + 加权轮询；路径前缀分流；IP 白/黑名单 |
 | 可观测 | 访问日志（域名/状态/耗时/来源 IP，UI 可筛选）；证书与操作事件审计；概览页待处理项（缺证书、快到期、签发失败） |
-| 安全 | DNS 凭据 AES-256-GCM 加密，AAD 绑定 ID，主密钥与密文分离；管理面只经飞牛统一网关（`app.sock`，仅对端 uid=0）；非管理员只读；配置每次修改前快照，保留 20 份可一键回滚 |
+| 安全 | DNS 凭据 AES-256-GCM 加密，AAD 绑定 ID，主密钥与密文分离；管理面只经飞牛统一网关（`app.sock`，仅对端 uid=0）；非管理员只读；配置每次修改前快照，滚动保留 10 份可一键回滚 |
 | 配网 | 一键生成 AdGuard Home 重写与 mihomo（DIRECT 规则 + nameserver-policy）片段 |
 
 **有意不做**（理由见 `docs/M0-方案设计.md` §6）：DDNS（用飞牛自带）、TCP/UDP 转发、NTRIP/RTK 直通。
@@ -34,7 +34,7 @@ English: fnSite is a native fnOS app that terminates HTTPS on a single port, rou
 ```
 @appdata/fnsite/
 ├─ state.json            唯一配置来源
-├─ snapshots/            每次修改前的快照（保留 20 份）
+├─ snapshots/            每次修改前的快照（滚动保留 10 份）
 ├─ secrets/master.key    AES-256 主密钥（0600）
 ├─ secrets/cred/*.bin    DNS 凭据密文
 ├─ certs/<cert_id>/      fullchain.pem / privkey.pem
@@ -153,11 +153,17 @@ fnOS 平台适配层、打包脚本、CI 骨架派生自 [Site Station](https://
 |---|---|---|
 | 证书 SAN | 通配符与裸域可能落成两张证书 | 一次订单一张证书含全部标识，签发后校验，缺一即失败 |
 | 凭据存储 | 明文 JSON | AES-256-GCM，AAD 绑定，密钥分离 |
-| 配置回滚 | 单份 `.bak` 兜底 | 20 份历史快照，UI 一键回滚 |
+| 配置回滚 | 单份 `.bak` 兜底 | 10 份滚动快照，UI 一键回滚 |
 | 站点 | 单上游 | 多上游 + 健康检查 + 负载均衡、路径分流、IP 白名单、独立跳转端口 |
 | 客户端配网 | 无 | 生成 AGH / mihomo 片段 |
 
 （本项目为自用，仓库不发布版本、不提交应用商店；上面的对照只是记录设计差异。）
+
+## 快照与回滚
+
+每次**影响生成配置**的修改前存一份 `state.json` 快照（站点/证书/设置变动；`last_test` 这类运行时字段不留档）。
+滚动保留**最近 10 份**，超出按时间从旧到新裁剪；内容与当前状态语义相同（只差 `updated_at`）时不重复存。
+UI「设置 → 历史版本」可一键回滚到任意一份。
 
 ## 进程模型与自愈
 
