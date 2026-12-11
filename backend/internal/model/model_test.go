@@ -123,3 +123,57 @@ func TestDefaultNormalize(t *testing.T) {
 		t.Fatalf("全局默认值不正确: %#v", st.Settings)
 	}
 }
+
+// 单级主机名（localhost 等）：ValidateHostname 放行，ValidateName（ACME）拒绝。
+// 场景：fnOS FN Connect 本地跳 SNI/Host 都是 localhost，网关必须能配 host=localhost 的站点。
+func TestValidateHostnameAllowsSingleLabel(t *testing.T) {
+	good := []string{"localhost", "nas", "my-nas", "nas-1", "localhost", "a", "x9"}
+	for _, n := range good {
+		if err := ValidateHostname(n); err != nil {
+			t.Errorf("ValidateHostname(%q) 应通过，实际 %v", n, err)
+		}
+	}
+	bad := []string{"", "a b", "a/b", "a:b", "-nas", "nas-", "n@s", "a..b", "*localhost"}
+	for _, n := range bad {
+		if err := ValidateHostname(n); err == nil {
+			t.Errorf("ValidateHostname(%q) 应被拒绝", n)
+		}
+	}
+	// ACME 路径保持严格：single-level 不能走 DNS-01
+	if err := ValidateName("localhost"); err == nil {
+		t.Fatal("ValidateName(localhost) 应被拒绝（ACME 签不出单级名）")
+	}
+}
+
+// 自签证书可含单级主机名；ACME 证书不行。
+func TestStateValidateHostnameBySource(t *testing.T) {
+	self := Default()
+	self.Certificates = []Certificate{{ID: "c1", Name: "local", Source: SourceSelf,
+		Names: []string{"localhost", "dav.cczhao12.fnos.net"}}}
+	if err := self.Validate(); err != nil {
+		t.Fatalf("自签证书含 localhost 应通过：%v", err)
+	}
+
+	acme := Default()
+	acme.Certificates = []Certificate{{ID: "c2", Name: "acme", Source: SourceACME,
+		Names: []string{"localhost"}, CredentialID: "cr1"}}
+	acme.Credentials = []Credential{{ID: "cr1", Name: "cf", Provider: "cloudflare"}}
+	if err := acme.Validate(); err == nil {
+		t.Fatal("ACME 证书含 localhost 应被拒绝")
+	}
+}
+
+// 站点 host=localhost 应可创建并参与校验。
+func TestSiteHostLocalhost(t *testing.T) {
+	st := Default()
+	st.Sites = []Site{{ID: "s1", Name: "local", Host: "localhost", Port: 18443, Enabled: true,
+		Upstreams: []Upstream{{URL: "http://127.0.0.1:5006", Weight: 1}},
+		TLS:       TLSBinding{Mode: "pinned", CertID: "c1"}}}
+	st.Certificates = []Certificate{{ID: "c1", Name: "local", Source: SourceSelf, Names: []string{"localhost"}}}
+	if err := st.Validate(); err != nil {
+		t.Fatalf("host=localhost 的站点应通过校验：%v", err)
+	}
+	if !st.Certificates[0].CertCoversHost("localhost") {
+		t.Fatal("证书应覆盖 localhost")
+	}
+}

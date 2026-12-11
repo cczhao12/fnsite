@@ -64,8 +64,9 @@ func (s *Server) handleCertIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, n := range names {
+		// ACME 只能签公网域名：单级主机名（localhost 等）签不出来，引导去自签
 		if err := model.ValidateName(n); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			writeErr(w, http.StatusBadRequest, err.Error()+"。单级主机名（如 localhost）请改用「自签证书」")
 			return
 		}
 	}

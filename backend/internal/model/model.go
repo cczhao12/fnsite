@@ -319,7 +319,12 @@ func (s *State) Validate() error {
 			return fmt.Errorf("证书 %s 至少需要一个域名", c.Name)
 		}
 		for _, n := range c.Names {
-			if err := ValidateName(n); err != nil {
+			// ACME 证书必须能走 DNS-01（要求公网域名）；自签/导入允许单级主机名
+			v := ValidateName
+			if c.Source != SourceACME {
+				v = ValidateHostname
+			}
+			if err := v(n); err != nil {
 				return fmt.Errorf("证书 %s：%w", c.Name, err)
 			}
 		}
@@ -356,7 +361,7 @@ func (s *Site) Validate() error {
 	if s.Name == "" {
 		return errors.New("缺少名称")
 	}
-	if err := ValidateName(s.Host); err != nil {
+	if err := ValidateHostname(s.Host); err != nil {
 		return err
 	}
 	if strings.HasPrefix(s.Host, "*.") {
@@ -442,32 +447,48 @@ func (s *Site) Validate() error {
 	return nil
 }
 
-// ValidateName 校验证书标识或域名。
+// ValidateName 校验公网域名（ACME 签发用）。
+//
+// 严格要求至少两级：Let's Encrypt 这类 CA 无法为单级名（如 localhost）签发证书，
+// DNS-01 也要求域托管在公网 DNS 上。单级主机名请用 ValidateHostname。
 func ValidateName(name string) error {
+	return validateName(name, true)
+}
+
+// ValidateHostname 校验主机名：允许单级名（localhost、nas、my-nas）。
+//
+// TLS 的 SNI / HTTP 的 Host 匹配是纯字符串比对，与"是不是公网域名"无关。
+// fnOS 的 FN Connect 本地跳 TLS ClientHello 里 SNI 就是 localhost，
+// 任何在这条流量上做 TLS 终结的网关都必须能配 host=localhost 的站点与证书。
+func ValidateHostname(name string) error {
+	return validateName(name, false)
+}
+
+func validateName(name string, requireDot bool) error {
 	n := strings.ToLower(strings.TrimSpace(name))
 	if n == "" {
-		return errors.New("域名不能为空")
+		return errors.New("主机名不能为空")
 	}
 	if strings.Contains(n, "/") || strings.Contains(n, " ") || strings.Contains(n, ":") {
-		return fmt.Errorf("非法域名：%q", name)
+		return fmt.Errorf("非法主机名：%q", name)
 	}
 	trimmed := strings.TrimPrefix(n, "*.")
-	if !strings.Contains(trimmed, ".") {
-		return fmt.Errorf("%q 不是有效域名（需要至少两级）", name)
+	if requireDot && !strings.Contains(trimmed, ".") {
+		return fmt.Errorf("%q 不是有效域名（需要至少两级；单级主机名如 localhost 请改用自签/导入证书）", name)
 	}
 	if strings.Contains(trimmed, "*") {
 		return fmt.Errorf("通配符只能出现在最前面：%q", name)
 	}
 	for _, label := range strings.Split(trimmed, ".") {
 		if label == "" || len(label) > 63 {
-			return fmt.Errorf("非法域名标签：%q", name)
+			return fmt.Errorf("非法主机名标签：%q", name)
 		}
 		if strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
-			return fmt.Errorf("域名标签不能以 - 开头或结尾：%q", name)
+			return fmt.Errorf("主机名标签不能以 - 开头或结尾：%q", name)
 		}
 		for _, r := range label {
 			if !(r == '-' || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) {
-				return fmt.Errorf("域名含非法字符：%q", name)
+				return fmt.Errorf("主机名含非法字符：%q", name)
 			}
 		}
 	}

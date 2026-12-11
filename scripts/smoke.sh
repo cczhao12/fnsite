@@ -225,6 +225,28 @@ sleep 1
 curl --noproxy "*" -sS -m 2 "${A_BASE}/ping" >/dev/null 2>&1 && fail "关闭后端口仍可访问"
 echo "   已释放 ✅"
 
+info "单级主机名 localhost（fnOS FN Connect 场景）"
+LOC_CERT=$(curl --noproxy "*" -sS -X POST "http://${ADMIN_ADDR}/api/v1/certificates/selfsigned" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"local","names":["localhost","test.localhost"]}')
+echo "${LOC_CERT}" | python -c "import json,sys;sys.exit(0 if json.load(sys.stdin).get('id') else 1)" \
+  || fail "自签证书含 localhost 应成功：${LOC_CERT}"
+LOC_ID=$(echo "${LOC_CERT}" | python -c "import json,sys;print(json.load(sys.stdin)['id'])")
+LOC_BODY=$(python -c "
+import json;print(json.dumps({'name':'local','enabled':True,'host':'localhost','port':18446,
+ 'upstreams':[{'url':'http://127.0.0.1:${UPSTREAM_PORT}','weight':1}],
+ 'tls':{'mode':'pinned','cert_id':'${LOC_ID}'}}))")
+LOC_SITE=$(curl --noproxy "*" -sS -X POST "http://${ADMIN_ADDR}/api/v1/sites" -H 'Content-Type: application/json' -d "${LOC_BODY}")
+echo "${LOC_SITE}" | python -c "import json,sys;sys.exit(0 if json.load(sys.stdin).get('site') else 1)" \
+  || fail "host=localhost 的站点应创建成功：${LOC_SITE}"
+sleep 1
+# 验收 3/4：SNI=localhost 握手成功 + Host=localhost 路由到上游
+curl --noproxy "*" -fsSk --resolve "localhost:18446:127.0.0.1" "https://localhost:18446/" -o /dev/null \
+  || fail "SNI=localhost 握手失败"
+CODE=$(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -k --resolve "localhost:18446:127.0.0.1" "https://localhost:18446/")
+[ "${CODE}" = "200" ] || fail "Host=localhost 未路由到上游（HTTP ${CODE}）"
+echo "   自签证书含 localhost + host=localhost 站点，SNI/Host 均通 ✅"
+
 info "UI 首页与静态资源"
 curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/" | grep -q 'id="app"' || fail "UI index.html 异常"
 JS=$(curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/" | grep -o 'assets/index-[A-Za-z0-9_-]*\.js' | head -1)

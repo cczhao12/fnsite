@@ -100,6 +100,17 @@ curl -sS -X POST "$BASE/sites" -H 'Content-Type: application/json' -d '{
 }'
 ```
 
+## 内部主机名（localhost 等单级名）
+
+TLS 的 SNI / HTTP 的 Host 匹配是纯字符串比对，与"是不是公网域名"无关。fnOS 的 FN Connect
+本地跳 TLS ClientHello 里 SNI 和 Host 都是 `localhost`，所以网关必须能配 host=`localhost`
+的站点 + 覆盖 `localhost` 的证书——本应用支持：
+
+- 自签 / 导入证书的 names 可以填单级主机名（`localhost`、`nas`、`my-nas`）；
+- 站点 host 可以是单级主机名；
+- **ACME（Let's Encrypt）签发保持严格**：单级名签不出来（DNS-01 要求公网域名），
+  报错时会提示改用自签。
+
 ## 接口约定（容易踩）
 
 - `PUT /api/v1/settings` 是**全量替换**：没传的字段会被写回默认值（`false` / `0` / 空字符串）。
