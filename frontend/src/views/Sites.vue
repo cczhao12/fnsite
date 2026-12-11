@@ -119,7 +119,17 @@ async function toggle(s: any) {
     toast(e.message, true)
   }
 }
+// 内部主机名（localhost、nas 等）：承载系统流量，删除会整条链路下线，只允许停用
+function isInternal(s: any) {
+  const h = String(s.host || '')
+  return h.length > 0 && !h.includes('.')
+}
+
 async function remove(s: any) {
+  if (isInternal(s)) {
+    alert(`站点 ${s.host} 是系统流量依赖的内部主机名站点（如 fnOS FN Connect 本地跳按 Host=${s.host} 路由）。\n删除会导致整条外部链路下线，且不易察觉。\n如需停用，请关闭上面的「启用」开关。`)
+    return
+  }
   if (!confirm(`删除站点 ${s.host}？`)) return
   try {
     await api.deleteSite(s.id)
@@ -152,10 +162,12 @@ async function runProbe(s: any) {
       <div class="card-head">
         <Toggle :model-value="s.enabled" @update:model-value="toggle(s)" />
         <span class="mono" style="font-size: 15px">{{ s.host }}<span class="muted">:{{ s.port }}</span></span>
+        <span v-if="isInternal(s)" class="badge warn" title="系统流量依赖：fnOS FN Connect 等本地跳按此 Host 路由，删除会导致外部链路下线">系统流量依赖</span>
         <span class="spacer" style="flex: 1" />
         <button class="ghost" @click="runProbe(s)">测上游</button>
         <button class="ghost" @click="openEdit(s)">编辑</button>
-        <button class="ghost danger" @click="remove(s)">删除</button>
+        <button v-if="!isInternal(s)" class="ghost danger" @click="remove(s)">删除</button>
+        <button v-else class="ghost" disabled title="系统流量依赖站点不允许删除，请用「启用」开关停用">删除（受保护）</button>
       </div>
       <p class="small muted mono" style="margin: 0">
         → {{ (s.upstreams || []).map((u: any) => u.url).join(' , ') }}

@@ -102,6 +102,10 @@ curl -sS -X POST "$BASE/sites" -H 'Content-Type: application/json' -d '{
 
 ## 内部主机名（localhost 等单级名）
 
+**删除保护**：`localhost`、`nas` 这类单级主机名站点承载系统流量（fnOS FN Connect 本地跳按
+Host=`localhost` 路由），**不允许删除**（API 返回 409），只能通过「启用」开关停用。
+UI 里这类站点会显示「系统流量依赖」标识，删除按钮置灰。
+
 TLS 的 SNI / HTTP 的 Host 匹配是纯字符串比对，与"是不是公网域名"无关。fnOS 的 FN Connect
 本地跳 TLS ClientHello 里 SNI 和 Host 都是 `localhost`，所以网关必须能配 host=`localhost`
 的站点 + 覆盖 `localhost` 的证书——本应用支持：

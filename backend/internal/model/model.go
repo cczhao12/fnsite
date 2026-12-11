@@ -447,6 +447,18 @@ func (s *Site) Validate() error {
 	return nil
 }
 
+// IsInternalHost 判断是否为"内部主机名"：单级名（localhost、nas、my-nas）。
+//
+// 这类站点往往承载系统流量（fnOS FN Connect 本地跳的 SNI/Host 就是 localhost），
+// 删除后果是整条外部链路下线，且存在原因对普通用户不可见——删除防护要基于此判定。
+func IsInternalHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(host, ".")))
+	if h == "" {
+		return false
+	}
+	return !strings.Contains(h, ".")
+}
+
 // ValidateName 校验公网域名（ACME 签发用）。
 //
 // 严格要求至少两级：Let's Encrypt 这类 CA 无法为单级名（如 localhost）签发证书，

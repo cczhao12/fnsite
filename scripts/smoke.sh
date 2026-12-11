@@ -239,6 +239,7 @@ import json;print(json.dumps({'name':'local','enabled':True,'host':'localhost','
 LOC_SITE=$(curl --noproxy "*" -sS -X POST "http://${ADMIN_ADDR}/api/v1/sites" -H 'Content-Type: application/json' -d "${LOC_BODY}")
 echo "${LOC_SITE}" | python -c "import json,sys;sys.exit(0 if json.load(sys.stdin).get('site') else 1)" \
   || fail "host=localhost 的站点应创建成功：${LOC_SITE}"
+LOC_SITE_ID=$(echo "${LOC_SITE}" | python -c "import json,sys;print(json.load(sys.stdin)['site']['id'])")
 sleep 1
 # 验收 3/4：SNI=localhost 握手成功 + Host=localhost 路由到上游
 curl --noproxy "*" -fsSk --resolve "localhost:18446:127.0.0.1" "https://localhost:18446/" -o /dev/null \
@@ -246,6 +247,15 @@ curl --noproxy "*" -fsSk --resolve "localhost:18446:127.0.0.1" "https://localhos
 CODE=$(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -k --resolve "localhost:18446:127.0.0.1" "https://localhost:18446/")
 [ "${CODE}" = "200" ] || fail "Host=localhost 未路由到上游（HTTP ${CODE}）"
 echo "   自签证书含 localhost + host=localhost 站点，SNI/Host 均通 ✅"
+
+info "删除保护：localhost 站点不允许删除（409），停用可以"
+DEL_CODE=$(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -X DELETE "http://${ADMIN_ADDR}/api/v1/sites/${LOC_SITE_ID}")
+[ "${DEL_CODE}" = "409" ] || fail "删除 localhost 站点应 409，实际 ${DEL_CODE}"
+echo "   删除被拒（409）✅"
+TOG=$(curl --noproxy "*" -sS -X POST "http://${ADMIN_ADDR}/api/v1/sites/${LOC_SITE_ID}/toggle" -H 'Content-Type: application/json' -d '{"enabled":false}')
+echo "${TOG}" | python -c "import json,sys;sys.exit(0 if json.load(sys.stdin).get('ok') else 1)" || fail "停用 localhost 站点失败：${TOG}"
+echo "   停用可用 ✅"
+
 
 info "UI 首页与静态资源"
 curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/" | grep -q 'id="app"' || fail "UI index.html 异常"

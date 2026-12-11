@@ -177,3 +177,12 @@ func TestSiteHostLocalhost(t *testing.T) {
 		t.Fatal("证书应覆盖 localhost")
 	}
 }
+
+func TestIsInternalHost(t *testing.T) {
+	if !IsInternalHost("localhost") || !IsInternalHost("nas") || !IsInternalHost("my-nas") {
+		t.Fatal("单级名应为内部主机名")
+	}
+	if IsInternalHost("vv.example.com") || IsInternalHost("*.example.com") || IsInternalHost("") {
+		t.Fatal("多级名不应算作内部主机名")
+	}
+}
