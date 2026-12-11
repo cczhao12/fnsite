@@ -67,35 +67,37 @@ func TestCredentialWithoutDomainIsUntestedNotFailed(t *testing.T) {
 	}
 }
 
-// 删除保护：内部主机名站点（localhost）不允许删除（409），停用可以。
-func TestDeleteProtectedInternalHost(t *testing.T) {
+// 同端口不同 host 的两个站点：关掉一个应能重新打开（Caddy 按 Host 分流，同端口不冲突）。
+// 现场：localhost 站点（18000）与 dav 站点（18000）互斥，关掉 localhost 后开不回来。
+func TestSamePortDifferentHostCanReenable(t *testing.T) {
 	srv, st, _ := newTestServer(t)
 	state, _, _ := st.Load()
-	state.Sites = append(state.Sites, model.Site{
-		ID: "s1", Name: "local", Host: "localhost", Port: 18000, Enabled: true,
-		Upstreams: []model.Upstream{{URL: "http://127.0.0.1:5006", Weight: 1}},
-		TLS:       model.TLSBinding{Mode: "auto"}, ClientIPHeader: model.IPHeaderNone,
-		WS: model.WSAuto, LB: model.LBDefault, BodyLimitMB: 10,
-	})
-	if err := srv.cfg.Store.Save(state, "init", "t"); err != nil {
+	state.Sites = append(state.Sites,
+		model.Site{ID: "s1", Name: "dav", Host: "dav.example.com", Port: 18000, Enabled: true,
+			Upstreams: []model.Upstream{{URL: "http://127.0.0.1:5006", Weight: 1}},
+			TLS:       model.TLSBinding{Mode: "auto"}, ClientIPHeader: model.IPHeaderNone,
+			WS: model.WSAuto, LB: model.LBDefault, BodyLimitMB: 10},
+		model.Site{ID: "s2", Name: "local", Host: "localhost", Port: 18000, Enabled: true,
+			Upstreams: []model.Upstream{{URL: "http://127.0.0.1:5006", Weight: 1}},
+			TLS:       model.TLSBinding{Mode: "auto"}, ClientIPHeader: model.IPHeaderNone,
+			WS: model.WSAuto, LB: model.LBDefault, BodyLimitMB: 10},
+	)
+	if err := st.Save(state, "init", "t"); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
-	w := doReq(srv, "DELETE", "/api/v1/sites/s1", "")
-	if w.Code != http.StatusConflict {
-		t.Fatalf("删除 localhost 站点应 409，实际 %d：%s", w.Code, w.Body.String())
+	// 关掉 localhost 站点
+	if w := doReq(srv, "POST", "/api/v1/sites/s2/toggle", `{"enabled":false}`); w.Code != 200 {
+		t.Fatalf("停用应 200，实际 %d：%s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), "不允许删除") {
-		t.Fatalf("错误信息应说明不允许删除：%s", w.Body.String())
+	// 重新启用：同端口被 dav（不同 host）占用，不应再报冲突
+	if w := doReq(srv, "POST", "/api/v1/sites/s2/toggle", `{"enabled":true}`); w.Code != 200 {
+		t.Fatalf("重新启用应 200，实际 %d：%s", w.Code, w.Body.String())
 	}
-
-	// 停用仍然可用
-	w2 := doReq(srv, "POST", "/api/v1/sites/s1/toggle", `{"enabled":false}`)
-	if w2.Code != http.StatusOK {
-		t.Fatalf("停用应 200，实际 %d：%s", w2.Code, w2.Body.String())
-	}
-	got, _, _ := srv.cfg.Store.Load()
-	if got.Sites[0].Enabled {
-		t.Fatal("停用未生效")
+	got, _, _ := st.Load()
+	for _, s := range got.Sites {
+		if s.ID == "s2" && !s.Enabled {
+			t.Fatal("localhost 站点未重新启用")
+		}
 	}
 }

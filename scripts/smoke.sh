@@ -248,13 +248,10 @@ CODE=$(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -k --resolve "local
 [ "${CODE}" = "200" ] || fail "Host=localhost 未路由到上游（HTTP ${CODE}）"
 echo "   自签证书含 localhost + host=localhost 站点，SNI/Host 均通 ✅"
 
-info "删除保护：localhost 站点不允许删除（409），停用可以"
+info "localhost 站点可删除、可启停（删除保护已按需求移除）"
 DEL_CODE=$(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -X DELETE "http://${ADMIN_ADDR}/api/v1/sites/${LOC_SITE_ID}")
-[ "${DEL_CODE}" = "409" ] || fail "删除 localhost 站点应 409，实际 ${DEL_CODE}"
-echo "   删除被拒（409）✅"
-TOG=$(curl --noproxy "*" -sS -X POST "http://${ADMIN_ADDR}/api/v1/sites/${LOC_SITE_ID}/toggle" -H 'Content-Type: application/json' -d '{"enabled":false}')
-echo "${TOG}" | python -c "import json,sys;sys.exit(0 if json.load(sys.stdin).get('ok') else 1)" || fail "停用 localhost 站点失败：${TOG}"
-echo "   停用可用 ✅"
+[ "${DEL_CODE}" = "200" ] || fail "删除 localhost 站点应 200，实际 ${DEL_CODE}"
+echo "   删除可用 ✅"
 
 
 info "UI 首页与静态资源"

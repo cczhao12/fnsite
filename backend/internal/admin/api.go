@@ -149,9 +149,6 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 
 // ---- 站点 ----
 
-// errDeleteProtected 标记"内部主机名站点不允许删除"（删除防护，见 handleSiteDelete）。
-var errDeleteProtected = errors.New("内部主机名站点不允许删除，请改用停用")
-
 // dryRun 表示本次请求只做校验与配置生成，不落盘、不重载。
 func dryRun(r *http.Request) bool {
 	v := strings.ToLower(r.URL.Query().Get("dry_run"))
@@ -306,27 +303,15 @@ func (s *Server) handleSiteDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	actor := userOf(r.Context()).Name
 	var host string
-	var internal bool
 	if err := s.mutate(actor, "删除站点", func(st *model.State) error {
 		_, idx := st.FindSite(id)
 		if idx < 0 {
 			return errors.New("站点不存在")
 		}
 		host = st.Sites[idx].Host
-		internal = model.IsInternalHost(host)
-		if internal {
-			// 内部主机名站点承载系统流量（如 fnOS FN Connect 本地跳 SNI=localhost），
-			// 删除会让整条外部链路静默下线。禁止删除，只允许停用。
-			return errDeleteProtected
-		}
 		st.Sites = append(st.Sites[:idx], st.Sites[idx+1:]...)
 		return nil
 	}); err != nil {
-		if errors.Is(err, errDeleteProtected) {
-			writeErr(w, http.StatusConflict,
-				fmt.Sprintf("站点 %s 是系统流量依赖的内部主机名站点（fnOS FN Connect 等本地跳按 Host=%s 路由），不允许删除；如需停用请把「启用」关掉", host, host))
-			return
-		}
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -799,19 +784,40 @@ func (s *Server) checkPortFree(st *model.State, port int, excludeSiteID string) 
 	if port <= 0 || port > 65535 {
 		return fmt.Errorf("端口 %d 越界", port)
 	}
+	heldBySite := false
 	for _, site := range st.Sites {
-		if site.ID == excludeSiteID {
+		if site.ID == excludeSiteID || !site.Enabled {
 			continue
 		}
-		if site.Enabled && (site.Port == port || site.HTTPPort == port) {
-			return fmt.Errorf("端口 %d 已被站点 %s 使用", port, site.Host)
+		// Caddy 按 Host 在同一监听端口上分流：不同 host 共用一个端口是正常配置，
+		// 只有「同 host + 同端口」才是真冲突。原先把同端口一律当冲突，导致
+		// localhost 站点（18000）与 dav 站点（18000）互斥——关掉 localhost 后
+		// 再也开不回来（现场实测踩到）。
+		sameHost := false
+		if excludeSiteID != "" {
+			if ex, _ := st.FindSite(excludeSiteID); ex != nil {
+				sameHost = strings.EqualFold(site.Host, ex.Host)
+			}
+		}
+		if sameHost && site.Port == port {
+			return fmt.Errorf("端口 %d 已被站点 %s 使用（同域名不能重复监听）", port, site.Host)
+		}
+		if sameHost && site.HTTPPort == port {
+			return fmt.Errorf("端口 %d 已被站点 %s 的跳转监听使用", port, site.Host)
+		}
+		if !sameHost && (site.Port == port || site.HTTPPort == port) {
+			// 别的站点（不同 host）占着这个端口：Caddy 会按 Host 在同一监听器上分流，
+			// 属正常配置。端口被"我们自己的 Caddy"监听是预期状态，不做 OS 级探测。
+			heldBySite = true
 		}
 	}
-	if err := netinfo.Probe(port); err != nil {
-		if owner := netinfo.PortOwner(port); owner != "" {
-			return fmt.Errorf("端口 %d 被 %s 占用", port, owner)
+	if !heldBySite {
+		if err := netinfo.Probe(port); err != nil {
+			if owner := netinfo.PortOwner(port); owner != "" {
+				return fmt.Errorf("端口 %d 被 %s 占用", port, owner)
+			}
+			return fmt.Errorf("端口 %d 无法监听（可能被系统或其它程序占用）：%v", port, err)
 		}
-		return fmt.Errorf("端口 %d 无法监听（可能被系统或其它程序占用）：%v", port, err)
 	}
 	return nil
 }

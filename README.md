@@ -102,9 +102,8 @@ curl -sS -X POST "$BASE/sites" -H 'Content-Type: application/json' -d '{
 
 ## 内部主机名（localhost 等单级名）
 
-**删除保护**：`localhost`、`nas` 这类单级主机名站点承载系统流量（fnOS FN Connect 本地跳按
-Host=`localhost` 路由），**不允许删除**（API 返回 409），只能通过「启用」开关停用。
-UI 里这类站点会显示「系统流量依赖」标识，删除按钮置灰。
+UI 里单级主机名站点（`localhost`、`nas`）会显示「系统流量依赖」标识，提示这类站点
+承载系统流量（fnOS FN Connect 本地跳按 Host=`localhost` 路由），删除前请三思。
 
 **state.json 异常条目告警**：保存前若发现磁盘上有「内存态与上次写出的状态都不认识」的站点/证书
 条目（典型：运行期间 state.json 被改坏、解析失败回退快照后，坏条目会在下次保存时被抹掉），
