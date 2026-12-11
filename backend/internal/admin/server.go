@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +68,14 @@ func New(cfg Config) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{cfg: cfg, events: ev, jobs: map[string]string{}}
+	// 保存时若抹掉「应用从未加载过」的条目（典型：运行期间被手工注入到 state.json 的
+	// localhost 站点），留下事件告警而不是静默丢弃——出过整条链路静默下线的事故。
+	cfg.Store.OnDiscard = func(removed []string) {
+		ev.Add(Event{Actor: "system", Action: "state.discard",
+			Target: "state.json", Detail: strings.Join(removed, "；"), Result: "warn"})
+		fmt.Fprintf(os.Stderr, "[fnsite] 警告：本次保存抹掉了 state.json 中应用未加载过的条目：%s\n",
+			strings.Join(removed, "；"))
+	}
 	s.routes()
 	return s, nil
 }

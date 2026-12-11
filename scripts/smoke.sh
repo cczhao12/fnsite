@@ -264,4 +264,26 @@ curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/${JS}" -o /dev/null || fail "静�
 curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/sites" | grep -q 'id="app"' || fail "SPA 回退失效"
 echo "   index.html / JS / SPA 回退 均正常"
 
+info "state.json 异常条目保护（解析失败回退快照后，保存应告警而非静默抹掉）"
+# 模拟"运行期间有人改坏 state.json"：加一条 port 为字符串的坏站点，
+# 模型解析失败 → Load 回退到最近快照（内存态没有这条）→ 保存时旧文件里有、内存没有 → 应告警
+DATA_WIN=$(${PY_BIN:-python} -c "import sys;print(sys.argv[1].replace('/e/','E:/',1))" "${DATA}")
+python -c "
+import json
+p = r'${DATA_WIN}/state.json'
+d = json.load(open(p))
+d.setdefault('sites', []).append({'id':'inj999','name':'injected','host':'injected.example.com','port':'18447','enabled':True,
+  'upstreams':[{'url':'http://127.0.0.1:1','weight':1}],'tls':{'mode':'auto'},'client_ip_header':'none',
+  'ws':'auto','lb':'round_robin','body_limit_mb':10})
+json.dump(d, open(p,'w'), ensure_ascii=False, indent=2)
+"
+SETTINGS=$(curl --noproxy "*" -fsS "http://${ADMIN_ADDR}/api/v1/state" | python -c "import json,sys;print(json.dumps(json.load(sys.stdin)['settings']))")
+curl --noproxy "*" -fsS -X PUT "http://${ADMIN_ADDR}/api/v1/settings" -H 'Content-Type: application/json' -d "${SETTINGS}" >/dev/null
+sleep 1
+if grep -q "state.discard" "${DATA}/logs/events.jsonl" 2>/dev/null && grep -q "injected.example.com" "${DATA}/logs/events.jsonl" 2>/dev/null; then
+  echo "   异常条目被抹掉时留下告警事件 ✅"
+else
+  fail "异常条目被静默抹掉，没有告警事件"
+fi
+
 info "全部通过 ✅"

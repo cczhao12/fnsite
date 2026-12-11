@@ -44,6 +44,14 @@ type Store struct {
 	dir     string
 	secrets *secret.Manager
 	mu      sync.Mutex
+
+	// rawShadow 是最近一次 Load 读到的 state.json 原始字节。
+	// 保存时用它做「丢弃检测」：模型不认识或已移除的条目（手工注入的内部主机名站点等）
+	// 会被这次保存抹掉——现场出过「localhost 站点被 UI 保存静默抹掉」的事故，
+	// 现在至少留下告警，而不是无声无息。
+	rawShadow []byte
+	// OnDiscard 在保存将抹掉 rawShadow 里存在、新状态里没有的条目时被调用。
+	OnDiscard func(removed []string)
 }
 
 // New 准备数据目录结构。dir 一般是 @appdata/fnsite。
@@ -85,10 +93,15 @@ func (s *Store) Load() (*model.State, bool, error) {
 }
 
 func (s *Store) loadLocked() (*model.State, bool, error) {
-	st, err := readState(s.statePath())
+	raw, err := os.ReadFile(s.statePath())
 	if err == nil {
-		st.Normalize()
-		return st, false, nil
+		st, derr := decodeState(raw)
+		if derr == nil {
+			st.Normalize()
+			return st, false, nil
+		}
+		// 解析失败不堵死回退路径：继续往下走快照兜底
+		err = derr
 	}
 	if errors.Is(err, os.ErrNotExist) {
 		return model.Default(), false, nil
@@ -120,6 +133,7 @@ func (s *Store) Save(st *model.State, note, actor string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var removed []string
 	if old, err := os.ReadFile(s.statePath()); err == nil {
 		// 只有「语义上真的改了」才留快照：last_test、updated_at 这类差异不算。
 		// 现场出现过一次 PUT 凭据留下 3 条内容相同的快照。
@@ -128,10 +142,86 @@ func (s *Store) Save(st *model.State, note, actor string) error {
 				return err
 			}
 		}
+		// 丢弃检测：磁盘上有、新状态里没有、且应用从未认识过（不在最近一次 Load 的
+		// 快照里）的条目——典型是「运行期间被手工注入 state.json 的条目」，保存时会
+		// 被抹掉。正常删除的条目在 rawShadow 里，不算丢弃。
+		removed = discardedEntries(old, s.rawShadow, st)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("读取旧状态失败：%w", err)
 	}
-	return writeAtomic(s.statePath(), b, 0o600)
+	if len(removed) > 0 && s.OnDiscard != nil {
+		s.OnDiscard(removed)
+	}
+	if err := writeAtomic(s.statePath(), b, 0o600); err != nil {
+		return err
+	}
+	// 记录「我们写出的状态」作为下次比较的基准
+	s.rawShadow = b
+	return nil
+}
+
+// discardedEntries 对比「磁盘上的旧 JSON」与「即将写入的新状态」，
+// 返回旧文件里有、新状态里没有的站点 host / 证书名。
+// 只用于告警：模型不认识或手工注入的条目会在保存时被抹掉，这里把被抹掉的列出来。
+func discardedEntries(disk, shadow []byte, st *model.State) []string {
+	if len(disk) == 0 {
+		return nil
+	}
+	var old, known struct {
+		Sites []struct {
+			Host string `json:"host"`
+		} `json:"sites"`
+		Certificates []struct {
+			Name  string   `json:"name"`
+			Names []string `json:"names"`
+		} `json:"certificates"`
+	}
+	if err := json.Unmarshal(disk, &old); err != nil {
+		return nil
+	}
+	if len(shadow) > 0 {
+		// shadow 解析失败就当没有已知集合：宁可误报也不漏报
+		_ = json.Unmarshal(shadow, &known)
+	}
+	knownHosts := map[string]bool{}
+	for _, s := range known.Sites {
+		knownHosts[strings.ToLower(s.Host)] = true
+	}
+	knownCerts := map[string]bool{}
+	for _, c := range known.Certificates {
+		for _, n := range c.Names {
+			knownCerts[strings.ToLower(n)] = true
+		}
+	}
+
+	var removed []string
+	kept := map[string]bool{}
+	for _, s := range st.Sites {
+		kept[strings.ToLower(s.Host)] = true
+	}
+	for _, s := range old.Sites {
+		h := strings.ToLower(s.Host)
+		if kept[h] || knownHosts[h] {
+			continue
+		}
+		removed = append(removed, "站点 "+s.Host)
+	}
+	keptCert := map[string]bool{}
+	for _, c := range st.Certificates {
+		for _, n := range c.Names {
+			keptCert[strings.ToLower(n)] = true
+		}
+	}
+	for _, c := range old.Certificates {
+		for _, n := range c.Names {
+			lc := strings.ToLower(n)
+			if keptCert[lc] || knownCerts[lc] {
+				continue
+			}
+			removed = append(removed, "证书 "+c.Name+" 的名称 "+n)
+		}
+	}
+	return removed
 }
 
 // Snapshots 返回历史快照（最新在前）。
