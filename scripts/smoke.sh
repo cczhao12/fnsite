@@ -228,7 +228,7 @@ echo "   已释放 ✅"
 info "单级主机名 localhost（fnOS FN Connect 场景）"
 LOC_CERT=$(curl --noproxy "*" -sS -X POST "http://${ADMIN_ADDR}/api/v1/certificates/selfsigned" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"local","names":["localhost","test.localhost"]}')
+  -d '{"name":"local","names":["localhost","test.localhost","other.localhost"]}')
 echo "${LOC_CERT}" | python -c "import json,sys;sys.exit(0 if json.load(sys.stdin).get('id') else 1)" \
   || fail "自签证书含 localhost 应成功：${LOC_CERT}"
 LOC_ID=$(echo "${LOC_CERT}" | python -c "import json,sys;print(json.load(sys.stdin)['id'])")
@@ -247,6 +247,27 @@ curl --noproxy "*" -fsSk --resolve "localhost:18446:127.0.0.1" "https://localhos
 CODE=$(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -k --resolve "localhost:18446:127.0.0.1" "https://localhost:18446/")
 [ "${CODE}" = "200" ] || fail "Host=localhost 未路由到上游（HTTP ${CODE}）"
 echo "   自签证书含 localhost + host=localhost 站点，SNI/Host 均通 ✅"
+
+info "同端口建第二条站点（不同 host，验收第 2 条）"
+SAME_PORT_BODY=$(python -c "
+import json;print(json.dumps({'name':'other','enabled':True,'host':'other.localhost','port':18446,
+ 'upstreams':[{'url':'http://127.0.0.1:${UPSTREAM_PORT}','weight':1}],'tls':{'mode':'auto'}}))")
+SAME_PORT=$(curl --noproxy "*" -sS -X POST "http://${ADMIN_ADDR}/api/v1/sites" -H 'Content-Type: application/json' -d "${SAME_PORT_BODY}")
+echo "${SAME_PORT}" | python -c "import json,sys;sys.exit(0 if json.load(sys.stdin).get('site') else 1)" \
+  || fail "同端口（18446）建第二条站点应成功：${SAME_PORT}"
+sleep 1
+CODE_B=$(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -k --resolve "other.localhost:18446:127.0.0.1" "https://other.localhost:18446/")
+[ "${CODE_B}" = "200" ] || fail "同端口第二条站点未路由（HTTP ${CODE_B}）"
+CODE_A=$(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -k --resolve "localhost:18446:127.0.0.1" "https://localhost:18446/")
+[ "${CODE_A}" = "200" ] || fail "同端口第一条站点未路由（HTTP ${CODE_A}）"
+echo "   同端口两站点并存，Host 各自路由 200 ✅"
+
+info "真冲突仍被拦（同 host 同端口重复，验收第 4 条）"
+DUP_CODE=$(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -X POST "http://${ADMIN_ADDR}/api/v1/sites" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"dup","enabled":true,"host":"localhost","port":18446,"upstreams":[{"url":"http://127.0.0.1:1","weight":1}],"tls":{"mode":"auto"}}')
+[ "${DUP_CODE}" = "400" ] || fail "同 host 同端口重复应 400，实际 ${DUP_CODE}"
+echo "   真冲突被拦（400）✅"
 
 info "localhost 站点可删除、可启停（删除保护已按需求移除）"
 DEL_CODE=$(curl --noproxy "*" -sS -o /dev/null -w "%{http_code}" -X DELETE "http://${ADMIN_ADDR}/api/v1/sites/${LOC_SITE_ID}")
