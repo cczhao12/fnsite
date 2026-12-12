@@ -10,7 +10,7 @@
 本地端到端验证见 `scripts/smoke.sh`（TLS 反代、SAN 完整性、HSTS、访问日志、快照回滚、UI 资源）。
 
 > **接手这个项目的 Agent 先读 [`docs/HANDOVER.md`](docs/HANDOVER.md)**：硬约束、代码地图、改需求的
-> 标准动作、26 个已踩过的坑、当前待办，一份文档够上手。
+> 标准动作、已踩过的坑清单、当前待办，一份文档够上手。
 
 English: fnSite is a native fnOS app that terminates HTTPS on a single port, routes by hostname to services on your NAS or LAN, and manages Let's Encrypt certificates automatically — **wildcard and apex in one certificate**, which is what most Caddy-based tools get wrong. It embeds the Caddy core, runs as a non-root uid, and builds entirely from source.
 
@@ -20,7 +20,7 @@ English: fnSite is a native fnOS app that terminates HTTPS on a single port, rou
 |---|---|
 | 证书 | DNS-01 自动签发（Cloudflare / 阿里云 / 腾讯云），**一条记录 = 一次订单 = 一张证书含全部标识**，签发后比对 SAN，缺一即报错；到期前 30 天自动续期并热加载；导入 PEM（校验配对/覆盖/过期）；内置 CA 自签并可下载根证书；导出需输入证书名二次确认并写审计 |
 | 站点 | 域名 → NAS 或局域网服务；每站点独立端口（443 可共享，按 SNI 分流）；证书自动匹配或手动绑定；HTTP→HTTPS 跳转（独立端口）；HSTS；请求体上限；客户端真实 IP 头（XFF / X-Real-IP / 不加）；WebSocket 自动透传或关闭；多上游 + 健康检查 + 加权轮询；路径前缀分流；IP 白/黑名单 |
-| 可观测 | 访问日志（域名/状态/耗时/来源 IP，UI 可筛选）；证书与操作事件审计；概览页待处理项（缺证书、快到期、签发失败） |
+| 可观测 | 访问日志（域名/状态/耗时/来源 IP，UI 可筛选，列宽可拖、长请求就地展开、一键清空）；证书与操作事件审计（含操作者）；概览页待处理项（缺证书、快到期、签发失败） |
 | 安全 | DNS 凭据 AES-256-GCM 加密，AAD 绑定 ID，主密钥与密文分离；管理面只经飞牛统一网关（`app.sock`，仅对端 uid=0）；非管理员只读；配置每次修改前快照，滚动保留 10 份可一键回滚 |
 | 配网 | 一键生成 AdGuard Home 重写与 mihomo（DIRECT 规则 + nameserver-policy）片段 |
 
@@ -32,6 +32,24 @@ English: fnSite is a native fnOS app that terminates HTTPS on a single port, rou
 2. **证书**：填 `example.com` 与 `*.example.com`，一次签发签进同一张证书（SAN 完整）；到期前自动续期。
 3. **站点**：填 `域名:443 → http://127.0.0.1:8000`，保存即生效（失败自动回滚并说明原因）。
 
+## 界面
+
+同一套代码两套版式：**≥768px 走桌面表格，≤767px 换成单列卡片**，所以在飞牛 App 里用手机打开不会出现
+「整页比屏幕宽、要左右拖着看」的情况。
+
+- **桌面**：内容区跟随窗口（上限 1600px）。飞牛 App 的窗口能到 1500+ 宽，卡在 1080 会两边各留一大片空白。
+- **日志表**：列宽可拖——按住表头右边缘拖动，松手记住；双击分隔线或点「恢复默认列宽」复位。
+  域名 / 来源 IP / 操作 / 对象放不下时单行省略、悬停看全称；列宽总和超过窗口时表格自己横向滚动，
+  不会把「请求」列压成一字一行。
+- **长请求 / 长详情**：折成一行（手机两行）带省略号，右侧「展开 / 收起」就地铺开，展开后限宽 760px 折行；
+  自动刷新不会把已展开的行收回去。
+- **清空日志**：右上角「清空」，点一下变「确认清空」，4 秒内不点自动还原，防手滑。
+- **弹窗**：手机上从底部升起，标题吸顶、按钮吸底，高度按 `visualViewport` 实时算——键盘弹出、
+  App 工具栏收放都不会把保存按钮顶出屏幕；打开期间锁住背后页面，滑到弹窗尽头不会带动整页弹动。
+- **表单**：手机上一行一个字段、控件统一 16px（iOS 聚焦不再自动放大整页），开关是 44×26 的自绘轨道。
+
+改动这些时先看 `docs/HANDOVER.md` §3.2 的「手机端规则」，那里记着几条不能踩回去的原因。
+
 ## 数据目录
 
 ```
@@ -41,7 +59,7 @@ English: fnSite is a native fnOS app that terminates HTTPS on a single port, rou
 ├─ secrets/master.key    AES-256 主密钥（0600）
 ├─ secrets/cred/*.bin    DNS 凭据密文
 ├─ certs/<cert_id>/      fullchain.pem / privkey.pem
-├─ logs/access.jsonl     访问日志（Caddy 滚动，20MB × 8）
+├─ logs/access-<date>.jsonl  访问日志（Caddy 按天滚动，单文件 20MB 上限）
 ├─ logs/events.jsonl     证书事件 + 操作审计
 ├─ logs/last-config.json 最近一次生效的 Caddy 配置（排障用）
 └─ caddy/                内嵌 Caddy 的 HOME/XDG
@@ -62,7 +80,7 @@ bash scripts/build.sh package 0.1.0 amd64  # 需要 Linux 版 fnpack
 ```
 
 推到 main 后，GitHub Actions 的 `build` 工作流会产出 `fnsite-x86` artifact（`.fpk` + SHA256），
-从 Actions 页面下载即可；**不会生成 Release**。
+从 Actions 页面下载即可；**不会生成 Release**。artifact 名固定 `fnsite-x86`（`.fpk` + `SHA256SUMS.txt`），版本号是 `0.1.<github.run_number>`，保留 7 天后自动过期。
 
 本地开发（不需要 fnOS）：
 
@@ -128,6 +146,9 @@ TLS 的 SNI / HTTP 的 Host 匹配是纯字符串比对，与"是不是公网域
 - DNS 凭据字段必须放在 `fields` 对象里（`{"provider":"cloudflare","fields":{"api_token":"…"}}`），
   平铺会返回 `unknown field` 错误——这是有意为之：静默丢凭据比报错伤人。
 - 凭据的「测试」只在显式给了测试域名时才真的执行；没给就只是保存，并标为「未测试」而不是「失败」。
+- `POST /api/v1/logs/clear` 清日志，body `{"kind":"access"|"events"|"all"}`。**只截断文件、不删除**：
+  Caddy 的 writer 一直握着 `access*.jsonl` 的句柄在追加，删掉文件后它会继续往已经 unlink 的 inode 里写，
+  界面上会变成「点了清空、刷新还是空、文件却越写越大」。清空动作本身写一条 `logs.clear` 审计。
 
 ## 给本机 Agent 的写接口（可选，默认关闭）
 
@@ -210,6 +231,9 @@ core 会在 2 秒内自行退出**，不会留下占着端口的孤儿。
 - 只编译 **x86（amd64）**；arm64 不构建（自用机器是 x86）。
 - 安装包未签名（`fnpack --nosign`）。自用装自己的机器没问题；若哪天想上架，需要在 `developer.fnnas.com` 申请开发者证书并设置 `FNPACK_KEY` / `FNPACK_CERT`（打包脚本已支持，`build.sh` 会自动改用签名）。
 - 通知渠道支持 Webhook / Bark / Telegram；飞牛系统通知的开放 API 尚未确认，暂未接入。
+- 手机端版式只在 Chromium 内核下逐项量过；本机装不上 Playwright 的 WebKit，iOS 内嵌 webview（飞牛 App）
+  的实际观感需要实机确认——改手机端样式时请按「先量 Chromium、再等实机反馈」的流程走。
+- 日志列宽记在浏览器 `localStorage`，换浏览器或清缓存会回到默认值；它只是显示偏好，不进 `state.json`。
 - 证书绑定（手动指定）要求同一 `域名:端口` 只有一张证书——这是 Caddy 全局证书池的现实约束，UI 会阻止冲突。
 
 ## 许可
