@@ -148,7 +148,9 @@ td.ell .actor { color: var(--muted); }
 .hint-line a { margin-left: 6px; font-size: 12px; }
 
 /* 日志里的长请求 / 长详情：默认折成一行带省略号，点「展开」看全文，再点收起 */
-td.req { display: flex; gap: 8px; align-items: flex-end; }
+/* 注意：td 千万别改成 display:flex —— 单元格一旦不再是 table-cell，
+   浏览器会套一层匿名单元格，边框和相邻列就错开了。要横排就再套一层 div。 */
+td.req .req-row { display: flex; gap: 8px; align-items: flex-end; width: 100%; }
 td.req .req-text {
   flex: 0 1 auto; min-width: 0; max-width: 760px; overflow-wrap: anywhere;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

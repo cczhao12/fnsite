@@ -225,10 +225,12 @@ async function copy(text: string) {
               <td class="mono small ell" :title="e.host">{{ e.host }}</td>
               <td class="mono small req" :class="{ open: isOpen('a' + i) }"
                   :title="isLong(e) ? '点击展开完整请求' : ''">
-                <span class="req-text">{{ e.method }} {{ e.uri }}</span>
-                <button v-if="isLong(e)" class="req-toggle" @click="toggleRow('a' + i)">
-                  {{ isOpen('a' + i) ? '收起' : '展开' }}
-                </button>
+                <div class="req-row">
+                  <span class="req-text">{{ e.method }} {{ e.uri }}</span>
+                  <button v-if="isLong(e)" class="req-toggle" @click="toggleRow('a' + i)">
+                    {{ isOpen('a' + i) ? '收起' : '展开' }}
+                  </button>
+                </div>
               </td>
               <td><span class="badge" :class="statusCls(e.status)">{{ e.status }}</span></td>
               <td class="num">{{ Math.round(e.duration_ms) }} ms</td>
@@ -270,10 +272,12 @@ async function copy(text: string) {
               <td><span class="badge" :class="e.result === 'ok' ? 'ok' : e.result === 'error' ? 'err' : 'warn'">{{ e.result || '—' }}</span></td>
               <td class="small req" :class="{ open: isOpen('e' + i) }"
                   :title="(e.detail || '').length > 60 ? '点击展开完整详情' : ''">
-                <span class="req-text">{{ e.detail }}</span>
-                <button v-if="(e.detail || '').length > 60" class="req-toggle" @click="toggleRow('e' + i)">
-                  {{ isOpen('e' + i) ? '收起' : '展开' }}
-                </button>
+                <div class="req-row">
+                  <span class="req-text">{{ e.detail }}</span>
+                  <button v-if="(e.detail || '').length > 60" class="req-toggle" @click="toggleRow('e' + i)">
+                    {{ isOpen('e' + i) ? '收起' : '展开' }}
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>

@@ -166,6 +166,8 @@ all_pids()  # 匹配三类：run | core | admin  ← stop 必须按这个集合�
     折叠态一行省略号（手机两行 clamp），点「展开」看全文。逻辑在 `Logs.vue` 的 `openRows`，
     按行号记状态，自动刷新不会丢。新表格要折叠就照抄这套 class，别再自己写一套 clamp。
   - `.app` 的 `max-width` 是 1600：飞牛 App 的窗口能到 1500+ 宽，压到 1080 会两边各留一大片空白。
+  - **`<td>` 不要改 `display`**：`display:flex` 会让单元格退出表格布局，浏览器补一层匿名单元格，
+    边框与相邻列全错位。要横排就在 td 里再套一层 `.req-row`（日志的请求列就是这么做的）。
   - 日志表的列宽可拖（`Logs.vue` 的 `cols` + `<colgroup>`，0 表示吃剩余宽度），存在
     `localStorage['fnsite.logs.cols']`，双击分隔线或点「恢复默认列宽」重置。拖宽后表格允许
     比容器宽，由 `.tbl-wrap { overflow-x: auto }` 横向滚动——别再写「等比压扁」那套，
