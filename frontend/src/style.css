@@ -116,6 +116,9 @@ label.field > span.lbl { display: block; font-size: 12px; color: var(--muted); m
 
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+/* 长 token（带 access_token 的 URI 之类）不许把表格撑出卡片 */
+td { overflow-wrap: anywhere; }
+td.num, th.num { white-space: nowrap; }
 th { color: var(--muted); font-weight: 400; font-size: 12px; }
 td.num { font-variant-numeric: tabular-nums; }
 
@@ -145,6 +148,25 @@ body.page-locked {
 
 .row > * { min-width: 0; }
 .row > button { flex: none; }
+
+/* ---------------- 桌面 ---------------- */
+@media (min-width: 768px) {
+  /* 日志表固定列宽：请求列吃掉剩下的宽度并在格子里折行；
+     自动列宽时一条带 access_token 的 URI 就能把整张表顶到卡片外面去 */
+  table.tbl-log { table-layout: fixed; }
+  table.tbl-log th:nth-child(1), table.tbl-log td:nth-child(1) {
+    width: 168px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  table.tbl-log th:nth-child(2), table.tbl-log td:nth-child(2) { width: 140px; }
+  table.tbl-log th:nth-child(4), table.tbl-log td:nth-child(4) { width: 72px; }
+  table.tbl-log th:nth-child(5), table.tbl-log td:nth-child(5) { width: 80px; white-space: nowrap; }
+  table.tbl-log th:nth-child(6), table.tbl-log td:nth-child(6) { width: 68px; }
+  table.tbl-log th:nth-child(7), table.tbl-log td:nth-child(7) { width: 140px; }
+  /* 事件表：5 列，详情列要自己占满剩余宽度 */
+  table.tbl-log.tbl-events th:nth-child(5), table.tbl-log.tbl-events td:nth-child(5) {
+    width: auto; white-space: normal;
+  }
+}
 
 /* ---------------- 手机 ---------------- */
 @media (max-width: 767px) {

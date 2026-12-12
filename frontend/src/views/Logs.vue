@@ -115,7 +115,7 @@ async function copy(text: string) {
             <td class="mono small">{{ e.action }}</td>
             <td class="mono small">{{ e.target || '—' }}</td>
             <td><span class="badge" :class="e.result === 'ok' ? 'ok' : e.result === 'error' ? 'err' : 'warn'">{{ e.result || '—' }}</span></td>
-            <td class="small" style="max-width: 420px; word-break: break-all">{{ e.detail }}</td>
+            <td class="small">{{ e.detail }}</td>
           </tr>
         </tbody>
       </table>
