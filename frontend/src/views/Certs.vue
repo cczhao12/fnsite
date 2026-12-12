@@ -222,9 +222,8 @@ function cls(d: number) {
         实际：{{ (c.san_actual || []).join(', ') || '（尚未签发）' }} {{ c.san_ok ? '' : ' ← SAN 不完整' }}
       </p>
       <p class="small muted" style="margin: 0">
-        <span v-if="c.not_after">到期 {{ new Date(c.not_after).toLocaleString() }}（</span>
+        <span v-if="c.not_after">到期 {{ new Date(c.not_after).toLocaleString() }} </span>
         <span v-if="c.not_after" class="badge" :class="cls(days(c.not_after))">剩 {{ days(c.not_after) }} 天</span>
-        <span v-if="c.not_after">）</span>
         <span v-if="c.job"> · {{ c.job }}</span>
         <span v-if="c.last_error" style="color: var(--danger)"> · {{ c.last_error }}</span>
       </p>

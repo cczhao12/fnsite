@@ -132,7 +132,7 @@ function fmt(ts: string) {
     <div class="card-head"><h2 class="grow">本机 agent 接口</h2></div>
     <p class="small muted">
       给 NAS 上的脚本/Agent 用的写接口，只监听 127.0.0.1，需 Bearer token。默认关闭。
-      它能改站点与证书，但**不能**导出私钥；证书申请每小时有上限。
+      它能改站点与证书，但不能导出私钥；证书申请每小时有上限。
     </p>
     <p class="row" style="align-items: center; gap: 12px">
       <span class="small muted">启用</span>
@@ -164,13 +164,13 @@ function fmt(ts: string) {
     <div class="card-head"><h2 class="grow">历史版本（{{ snaps.length }}）</h2></div>
     <p class="small muted">每次修改前都会存一份快照，保留最近 20 份。</p>
     <div v-if="!snaps.length" class="empty">还没有快照（第一次修改配置后出现）</div>
-    <table v-else>
+    <table v-else class="tbl-cards">
       <thead><tr><th>时间</th><th>说明</th><th>站点/证书</th><th /></tr></thead>
       <tbody>
         <tr v-for="s in snaps" :key="s.id">
-          <td class="num small">{{ fmt(s.at) }}</td>
-          <td class="small">{{ s.note || '—' }}</td>
-          <td class="num">{{ s.sites }} / {{ s.certs }}</td>
+          <td class="num small" data-label="时间">{{ fmt(s.at) }}</td>
+          <td class="small" data-label="说明">{{ s.note || '—' }}</td>
+          <td class="num" data-label="站点/证书">{{ s.sites }} / {{ s.certs }}</td>
           <td><button class="ghost" @click="restore(s)">回滚</button></td>
         </tr>
       </tbody>

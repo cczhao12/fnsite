@@ -82,22 +82,22 @@ function daysClass(d: number) {
     <div class="card">
       <div class="card-head"><h2 class="grow">站点状态</h2></div>
       <div v-if="!data.sites.length" class="empty">还没有站点。到「站点」页新建一个。</div>
-      <table v-else>
+      <table v-else class="tbl-cards">
         <thead>
           <tr><th>域名</th><th>端口</th><th>证书</th><th>有效期</th><th>上游</th></tr>
         </thead>
         <tbody>
           <tr v-for="s in data.sites" :key="s.id">
-            <td>
+            <td data-label="域名">
               <span class="dot" :class="s.enabled ? 'ok' : ''" />
               <span class="mono">{{ s.host }}</span>
             </td>
-            <td class="num">{{ s.port }}</td>
-            <td>
+            <td class="num" data-label="端口">{{ s.port }}</td>
+            <td data-label="证书">
               <span class="badge" :class="s.cert_ok ? 'ok' : 'err'">{{ s.cert_ok ? s.cert_name : '缺证书' }}</span>
             </td>
-            <td class="num"><span class="badge" :class="daysClass(s.expires_in)">{{ daysText(s.expires_in) }}</span></td>
-            <td class="mono small">{{ (s.upstreams || []).map((u: any) => u.url).join(', ') }}</td>
+            <td class="num" data-label="有效期"><span class="badge" :class="daysClass(s.expires_in)">{{ daysText(s.expires_in) }}</span></td>
+            <td class="mono small" data-label="上游">{{ (s.upstreams || []).map((u: any) => u.url).join(', ') }}</td>
           </tr>
         </tbody>
       </table>
@@ -106,15 +106,15 @@ function daysClass(d: number) {
     <div class="card">
       <div class="card-head"><h2 class="grow">证书</h2></div>
       <div v-if="!data.certificates.length" class="empty">还没有证书。到「证书」页申请或导入。</div>
-      <table v-else>
+      <table v-else class="tbl-cards">
         <thead><tr><th>名称</th><th>来源</th><th>域名</th><th>剩余</th><th>SAN</th></tr></thead>
         <tbody>
           <tr v-for="c in data.certificates" :key="c.id">
-            <td>{{ c.name }}</td>
-            <td class="small muted">{{ c.source }}</td>
-            <td class="mono small">{{ c.names.join(', ') }}</td>
-            <td class="num"><span class="badge" :class="daysClass(c.days_left)">{{ daysText(c.days_left) }}</span></td>
-            <td>
+            <td data-label="名称">{{ c.name }}</td>
+            <td class="small muted" data-label="来源">{{ c.source }}</td>
+            <td class="mono small" data-label="域名">{{ c.names.join(', ') }}</td>
+            <td class="num" data-label="剩余"><span class="badge" :class="daysClass(c.days_left)">{{ daysText(c.days_left) }}</span></td>
+            <td data-label="SAN">
               <span class="badge" :class="c.san_ok ? 'ok' : 'err'">{{ c.san_ok ? '完整' : '不全' }}</span>
               <span v-if="c.last_error" class="small" style="color: var(--danger)"> {{ c.last_error }}</span>
             </td>

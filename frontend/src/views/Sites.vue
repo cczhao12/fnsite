@@ -279,16 +279,16 @@ async function runProbe(s: any) {
   <Modal v-if="probe" :title="'上游连通性 · ' + probe.site" @close="probe = null">
     <p v-if="probe.loading" class="muted">测试中…</p>
     <p v-else-if="probe.error" style="color: var(--danger)">{{ probe.error }}</p>
-    <table v-else>
+    <table v-else class="tbl-cards">
       <thead><tr><th>上游</th><th>结果</th><th>耗时</th></tr></thead>
       <tbody>
         <tr v-for="(r, i) in probe.results" :key="i">
-          <td class="mono small">{{ r.url }}</td>
-          <td>
+          <td class="mono small" data-label="上游">{{ r.url }}</td>
+          <td data-label="结果">
             <span class="badge" :class="r.ok ? 'ok' : 'err'">{{ r.ok ? 'HTTP ' + (r.status || '') : '失败' }}</span>
             <span class="small" style="color: var(--danger)"> {{ r.error }}</span>
           </td>
-          <td class="num">{{ r.ms }} ms</td>
+          <td class="num" data-label="耗时">{{ r.ms }} ms</td>
         </tr>
       </tbody>
     </table>

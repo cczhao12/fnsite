@@ -1,6 +1,16 @@
 <script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
+import { lockPageScroll, syncViewport, unlockPageScroll } from '../viewport'
+
 defineProps<{ title: string; wide?: boolean }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
+
+// 弹窗打开期间锁住背后的页面，关闭时还原滚动位置
+onMounted(() => {
+  syncViewport()
+  lockPageScroll()
+})
+onUnmounted(unlockPageScroll)
 </script>
 
 <template>

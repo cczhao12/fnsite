@@ -144,6 +144,16 @@ all_pids()  # 匹配三类：run | core | admin  ← stop 必须按这个集合�
 - `src/views/`：`Overview` `Sites` `Certs` `Logs` `Settings`。
 - `src/components/`：`Modal` `Field` `Toggle`。
 - 主题：CSS 变量 + `prefers-color-scheme`；移动端底部导航。
+- **手机端（≤767px）另有一套规则**，动前端时别踩回去：
+  - 表格一律加 `class="tbl-cards"`（标签竖排）或 `class="tbl-log"`（日志小卡）。裸 `<table>`
+    在 390 宽会把整页撑到 456 / 746 宽——`<meta viewport>` 一撑宽，用户看到的就是"界面错位、
+    左右拖着看"。新增表格必须选一种，`td` 上写 `data-label="列名"`。
+  - 弹窗高度认 `--appvh`（`src/viewport.ts` 从 `visualViewport` 写进 `:root`），不认 `vh/dvh`；
+    标题吸顶、`.modal-foot` 吸底，中间是 `.modal` 自己的滚动区。
+  - 弹窗打开期间 `body.page-locked`（`position: fixed` + 记滚动位置），`Modal.vue` 挂载/卸载时
+    自动加减；桌面宽度不锁。
+  - 表单控件在手机宽度下统一 16px——低于 16px 时 iOS 聚焦会自动放大整页。
+  - 长 URL / 代码块要有 `overflow-wrap: anywhere`（`.pre` 已加），否则一个 curl 示例就能把页面撑宽。
 - `vite.config.ts` 的 `base: './'` 不能改（网关挂在 `/app/fnsite/` 下）。
 
 ### 3.3 打包与脚本

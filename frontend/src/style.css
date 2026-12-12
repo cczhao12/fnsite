@@ -27,10 +27,13 @@
   }
 }
 
+html { -webkit-text-size-adjust: 100%; }
+
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
+  overflow-x: hidden;
   background: var(--bg);
   color: var(--fg);
   font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -112,21 +115,127 @@ td.num { font-variant-numeric: tabular-nums; }
 .toast.err { border-left-color: var(--danger); }
 
 .empty { text-align: center; color: var(--muted); padding: 28px 0; }
-.pre { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; }
 
 .bottom-nav { display: none; }
 
+/* 弹窗打开时锁住背后的页面：手机上不锁的话，滑到弹窗尽头会带动整页一起弹 */
+body.page-locked {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.row > * { min-width: 0; }
+.row > button { flex: none; }
+
+/* ---------------- 手机 ---------------- */
 @media (max-width: 767px) {
-  .app { padding: 12px 12px 76px; }
+  .app { padding: 10px 12px calc(78px + env(safe-area-inset-bottom)); }
+
+  .topbar { gap: 8px; margin-bottom: 10px; }
+  .topbar .title { font-size: 15px; }
   .tabs { display: none; }
-  .bottom-nav {
-    display: flex; position: fixed; bottom: 0; left: 0; right: 0; background: var(--card);
-    border-top: 1px solid var(--line); padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
+
+  .card { padding: 12px; border-radius: 12px; margin-bottom: 10px; }
+  .card-head { flex-wrap: wrap; row-gap: 8px; gap: 8px; }
+  .card-head .grow { flex: 1 1 auto; min-width: 0; }
+  .card .mono { overflow-wrap: anywhere; }
+
+  /* 手指点得准 */
+  button { min-height: 36px; }
+  button.ghost { min-height: 34px; padding: 4px 10px; }
+  .switch { width: 46px; height: 27px; flex: none; }
+  .switch i { width: 23px; height: 23px; }
+  .switch.on i { left: 21px; }
+
+  /* 表单：16px 是 iOS 不在聚焦时放大整页的门槛 */
+  input, select, textarea { font-size: 16px; padding: 9px 10px; }
+  select { padding-right: 6px; }
+  label.field > span.lbl { font-size: 12.5px; }
+  .row { gap: 8px; }
+  .row > .switch { margin-left: auto; }
+  .pre { font-size: 11.5px; }
+
+  /* 弹窗：从底部升起的整宽面板，标题和按钮吸顶 / 吸底，中间滚动 */
+  .modal-mask { padding: 0; align-items: flex-end; }
+  .modal {
+    width: 100%; max-width: none; height: auto;
+    max-height: calc(var(--appvh, 100dvh) - 10px);
+    border-radius: 14px 14px 0 0; border-left: 0; border-right: 0; border-bottom: 0;
+    padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+    overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    animation: sheet .18s ease;
   }
-  .bottom-nav button { flex: 1; border: none; background: none; color: var(--muted); font-size: 11px; padding: 6px 0; }
+  .modal::-webkit-scrollbar { width: 0; height: 0; }
+  .modal > .card-head {
+    position: sticky; top: -14px; z-index: 2;
+    margin: -14px -14px 10px; padding: 13px 14px;
+    background: var(--card); border-bottom: 1px solid var(--line);
+  }
+  .modal > .modal-foot {
+    position: sticky; bottom: calc(-14px - env(safe-area-inset-bottom)); z-index: 2;
+    margin: 12px -14px calc(-14px - env(safe-area-inset-bottom));
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    background: var(--card); border-top: 1px solid var(--line);
+  }
+  .modal > .modal-foot button { flex: 1; min-height: 42px; }
+
+  /* 表格在手机上换成卡片，页面不再被表格撑宽 */
+  table.tbl-cards thead { display: none; }
+  table.tbl-cards, table.tbl-cards tbody, table.tbl-cards tr, table.tbl-cards td { display: block; width: auto; }
+  table.tbl-cards tr {
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+    padding: 8px 10px; margin-bottom: 8px;
+  }
+  table.tbl-cards td {
+    border: 0; padding: 2px 0; display: flex; gap: 8px; align-items: baseline;
+    font-size: 13px; overflow-wrap: anywhere;
+  }
+  table.tbl-cards td::before {
+    content: attr(data-label); flex: 0 0 58px; color: var(--muted); font-size: 11.5px;
+  }
+  table.tbl-cards td:first-child { font-size: 14px; padding-bottom: 4px; }
+  table.tbl-cards td:first-child::before { content: none; }
+  table.tbl-cards td:empty { display: none; }
+
+  /* 日志：一条记录一张小卡，时间和状态在第一行，请求独占一行 */
+  table.tbl-log thead { display: none; }
+  table.tbl-log, table.tbl-log tbody { display: block; width: auto; }
+  table.tbl-log tr {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+    padding: 7px 10px; margin-bottom: 8px;
+  }
+  table.tbl-log td { display: inline-flex; border: 0; padding: 0; font-size: 12px; min-width: 0; }
+  table.tbl-log td:nth-child(1) { order: 0; color: var(--muted); font-size: 11.5px; }
+  table.tbl-log td:nth-child(2) { order: 2; }
+  table.tbl-log td:nth-child(3) { order: 1; flex: 1 0 100%; overflow-wrap: anywhere; }
+  table.tbl-log td:nth-child(4) { order: 0; }
+  table.tbl-log td:nth-child(5),
+  table.tbl-log td:nth-child(6),
+  table.tbl-log td:nth-child(7) { order: 3; color: var(--muted); font-size: 11.5px; }
+  table.tbl-log.tbl-events td:nth-child(3) { order: 2; flex: none; }
+  table.tbl-log.tbl-events td:nth-child(5) { order: 3; flex: 1 0 100%; color: var(--muted); }
+
+  .bottom-nav {
+    display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 15;
+    background: var(--card); border-top: 1px solid var(--line);
+    padding: 5px 0 calc(5px + env(safe-area-inset-bottom));
+  }
+  .bottom-nav button {
+    flex: 1; border: none; background: none; color: var(--muted);
+    font-size: 11.5px; min-height: 40px; padding: 4px 0; touch-action: manipulation;
+  }
   .bottom-nav button.on { color: var(--accent); }
-  .modal { max-width: none; height: 100%; max-height: none; border-radius: 0; }
-  .modal-mask { padding: 0; }
-  table { font-size: 12px; }
-  th, td { padding: 6px 4px; }
+
+  .toast { bottom: calc(80px + env(safe-area-inset-bottom)); width: calc(100vw - 32px); max-width: none; }
+}
+
+@keyframes sheet {
+  from { transform: translateY(14px); opacity: .7; }
+  to { transform: none; opacity: 1; }
 }

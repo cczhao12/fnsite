@@ -89,7 +89,7 @@ async function copy(text: string) {
         </select>
       </div>
       <div v-if="!access.length" class="empty">暂无访问记录（访问一次站点后再看）</div>
-      <table v-else>
+      <table v-else class="tbl-log">
         <thead><tr><th>时间</th><th>域名</th><th>请求</th><th>状态</th><th>耗时</th><th>大小</th><th>来源 IP</th></tr></thead>
         <tbody>
           <tr v-for="(e, i) in access" :key="i">
@@ -107,7 +107,7 @@ async function copy(text: string) {
 
     <template v-else>
       <div v-if="!events.length" class="empty">暂无事件</div>
-      <table v-else>
+      <table v-else class="tbl-log tbl-events">
         <thead><tr><th>时间</th><th>操作</th><th>对象</th><th>结果</th><th>详情</th></tr></thead>
         <tbody>
           <tr v-for="(e, i) in events" :key="i">
