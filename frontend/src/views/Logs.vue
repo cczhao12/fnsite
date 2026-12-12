@@ -21,7 +21,7 @@ let timer: number | undefined
 // 0 表示「吃剩下的宽度」：访问日志是请求列，事件日志是详情列。
 type LogKey = 'access' | 'events'
 const DEF: Record<LogKey, number[]> = {
-  access: [172, 182, 0, 76, 90, 80, 168],
+  access: [172, 182, 0, 96, 104, 80, 168],
   events: [172, 210, 210, 80, 0],
 }
 const customCols = ref(false)
@@ -163,6 +163,29 @@ function statusCls(s: number) {
   if (s >= 300) return 'off'
   return 'ok'
 }
+
+// status=101 是 WebSocket 升级成功：Caddy 在**连接断开**时落一条日志，
+// duration 记的是连接存活时长（可以几十分钟），照「耗时 XXX ms」显示会被当成处理慢。
+function isWS(e: any) { return e?.status === 101 }
+function fmtLifetime(sec: number) {
+  const s = Math.max(0, Math.round(sec || 0))
+  if (s < 60) return s + 's'
+  const m = Math.floor(s / 60)
+  const rs = s % 60
+  if (m < 60) return rs ? `${m}m${rs}s` : `${m}m`
+  const h = Math.floor(m / 60)
+  const rm = m % 60
+  return rm ? `${h}h${rm}m` : `${h}h`
+}
+function fmtDuration(e: any) {
+  if (isWS(e)) return fmtLifetime((e.duration_ms || 0) / 1000)
+  return Math.round(e.duration_ms || 0) + ' ms'
+}
+function durTitle(e: any) {
+  return isWS(e)
+    ? 'WebSocket 长连接：这里显示连接建立到断开的存活时长；时间列是断开时刻，建立时刻 ≈ 时间 − 时长'
+    : ''
+}
 async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text)
@@ -198,6 +221,7 @@ async function copy(text: string) {
           <option value="3xx">3xx</option>
           <option value="4xx">4xx</option>
           <option value="5xx">5xx</option>
+          <option value="101">101 · WebSocket</option>
         </select>
       </div>
       <p class="hint-line">
@@ -232,8 +256,13 @@ async function copy(text: string) {
                   </button>
                 </div>
               </td>
-              <td><span class="badge" :class="statusCls(e.status)">{{ e.status }}</span></td>
-              <td class="num">{{ Math.round(e.duration_ms) }} ms</td>
+              <td>
+                <span v-if="isWS(e)" class="badge ok" title="101 Switching Protocols">WebSocket</span>
+                <span v-else class="badge" :class="statusCls(e.status)">{{ e.status }}</span>
+              </td>
+              <td class="num lifetime" :title="durTitle(e)">
+                {{ fmtDuration(e) }}<span v-if="isWS(e)" class="lifetime-tag">连接</span>
+              </td>
               <td class="num">{{ e.size }}</td>
               <td class="mono small ell" :title="e.remote_ip">{{ e.remote_ip }}</td>
             </tr>

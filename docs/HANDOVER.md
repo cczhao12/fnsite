@@ -168,6 +168,11 @@ all_pids()  # 匹配三类：run | core | admin  ← stop 必须按这个集合�
   - `.app` 的 `max-width` 是 1600：飞牛 App 的窗口能到 1500+ 宽，压到 1080 会两边各留一大片空白。
   - **`<td>` 不要改 `display`**：`display:flex` 会让单元格退出表格布局，浏览器补一层匿名单元格，
     边框与相邻列全错位。要横排就在 td 里再套一层 `.req-row`（日志的请求列就是这么做的）。
+  - 日志的「耗时」列分两种语义：`status=101` 是 WebSocket 升级成功，Caddy 在**连接断开时**才落日志，
+    `duration_ms` 是整条连接的存活时长（实测 826s 级），所以 101 行渲染成 `13m46s` + 灰色「连接」小标
+    （`Logs.vue` 的 `isWS` / `fmtLifetime` / `fmtDuration`），状态列显绿色「WebSocket」徽标；
+    其余行仍是 `XXX ms`。**只改渲染**——`duration_ms` 原值、筛选、排序、自动刷新都别动。
+    新加耗时相关展示时先想清楚「这条是不是长连接」，别再出现 `826353 ms` 这种误导。
   - 日志表的列宽可拖（`Logs.vue` 的 `cols` + `<colgroup>`，0 表示吃剩余宽度），存在
     `localStorage['fnsite.logs.cols']`，双击分隔线或点「恢复默认列宽」重置。拖宽后表格允许
     比容器宽，由 `.tbl-wrap { overflow-x: auto }` 横向滚动——别再写「等比压扁」那套，
