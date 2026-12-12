@@ -337,6 +337,9 @@ bash scripts/lifecycle-test.sh build/bin/fnsite-linux-amd64
 ### 6.5 推送
 
 - PAT 向用户要（**不要写进任何文件**）；推送走 `http://127.0.0.1:7890`。
+- 本机 Git Credential Manager 已存有 `cczhao12` 的凭据：**用普通 URL 推送**（`https://github.com/cczhao12/fnsite.git`），
+  让助手自动提供，别把 token 拼进地址。聊天里给过的 PAT 可能已过期（实测 401 Bad credentials），
+  遇到认证失败先去 GCM 里取，或向用户要新的。
 - 如果远端历史与本地分叉（历史上用过 commit-tree 推送，远端 commit 与本地 hash 不同）：
   用 `git commit-tree <本地树> -p FETCH_HEAD` 生成新提交再推，能把"内容"推上去而不改远端历史。
   先 `git fetch` 确认 `FETCH_HEAD`，再用 `git rev-parse HEAD^{tree}` 取树。
