@@ -159,10 +159,13 @@ all_pids()  # 匹配三类：run | core | admin  ← stop 必须按这个集合�
     不加就会把 26px 的轨道拉到 36px，圆点贴顶、下沿空一截，看着很怪。
     说明文字 + 开关的行用 `.toggle-row`（不换行，开关贴右、文字自己折行）。
   - 长 URL / 代码块要有 `overflow-wrap: anywhere`（`.pre` 已加），否则一个 curl 示例就能把页面撑宽。
-  - 电脑端日志表用 `table-layout: fixed` + 固定列宽（见 `style.css` 的 `@media (min-width: 768px)`），
-    「请求」列吃剩余宽度并在格子里折行；`td { overflow-wrap: anywhere }` 是兜底——去掉它，
-    一条 `?access_token=...` 的 URI 能把整张表撑出卡片。给固定列写 `white-space: nowrap` 时必须给足宽度，
-    否则日期会压到下一列上。
+  - 电脑端日志表用 `table-layout: fixed` + 固定列宽（见 `style.css` 的 `@media (min-width: 768px)`）；
+    `td { overflow-wrap: anywhere }` 是兜底——去掉它，一条 `?access_token=...` 的 URI 能把整张表撑出卡片。
+    给固定列写 `white-space: nowrap` 时必须给足宽度，否则日期会压到下一列上。
+  - 长内容不要直接铺开：用 `.req` 单元格模式（`<td class="req">` 里包 `.req-text` + `.req-toggle`），
+    折叠态一行省略号（手机两行 clamp），点「展开」看全文。逻辑在 `Logs.vue` 的 `openRows`，
+    按行号记状态，自动刷新不会丢。新表格要折叠就照抄这套 class，别再自己写一套 clamp。
+  - `.app` 的 `max-width` 是 1600：飞牛 App 的窗口能到 1500+ 宽，压到 1080 会两边各留一大片空白。
 - `vite.config.ts` 的 `base: './'` 不能改（网关挂在 `/app/fnsite/` 下）。
 
 ### 3.3 打包与脚本
