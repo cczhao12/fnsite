@@ -153,6 +153,11 @@ all_pids()  # 匹配三类：run | core | admin  ← stop 必须按这个集合�
   - 弹窗打开期间 `body.page-locked`（`position: fixed` + 记滚动位置），`Modal.vue` 挂载/卸载时
     自动加减；桌面宽度不锁。
   - 表单控件在手机宽度下统一 16px——低于 16px 时 iOS 聚焦会自动放大整页。
+  - `.grid` 在手机上强制单列（`grid-template-columns: 1fr`）。自动列会让同一行的两个输入框
+    因为标签换行而一高一低、宽窄不一，看着像"没对齐"。
+  - 开关 `.switch` 必须写 `min-height: 0`：手机段有 `button { min-height: 36px }`，
+    不加就会把 26px 的轨道拉到 36px，圆点贴顶、下沿空一截，看着很怪。
+    说明文字 + 开关的行用 `.toggle-row`（不换行，开关贴右、文字自己折行）。
   - 长 URL / 代码块要有 `overflow-wrap: anywhere`（`.pre` 已加），否则一个 curl 示例就能把页面撑宽。
 - `vite.config.ts` 的 `base: './'` 不能改（网关挂在 `/app/fnsite/` 下）。
 

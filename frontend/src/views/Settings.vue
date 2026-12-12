@@ -110,11 +110,11 @@ function fmt(ts: string) {
         <input v-model="form.log_keep_days" type="number" />
       </Field>
     </div>
-    <p class="row" style="align-items: center; gap: 12px">
+    <p class="row toggle-row">
       <span class="small muted">使用 Let's Encrypt 测试环境（不消耗正式配额，证书不被浏览器信任）</span>
       <Toggle v-model="form.acme_staging" />
     </p>
-    <p class="row" style="align-items: center; gap: 12px">
+    <p class="row toggle-row">
       <span class="small muted">把证书同步到「文件管理 › 应用文件 › fnsite › certs」供其它容器读取</span>
       <Toggle v-model="form.publish_share" />
     </p>
@@ -134,7 +134,7 @@ function fmt(ts: string) {
       给 NAS 上的脚本/Agent 用的写接口，只监听 127.0.0.1，需 Bearer token。默认关闭。
       它能改站点与证书，但不能导出私钥；证书申请每小时有上限。
     </p>
-    <p class="row" style="align-items: center; gap: 12px">
+    <p class="row toggle-row">
       <span class="small muted">启用</span>
       <Toggle v-model="form.agent_api" />
       <span v-if="agent" class="badge" :class="agent.running ? 'ok' : 'off'">

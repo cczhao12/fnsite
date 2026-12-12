@@ -63,6 +63,11 @@ a { color: var(--accent); text-decoration: none; }
 .card-head .grow { flex: 1; }
 
 .row { display: flex; gap: 10px; flex-wrap: wrap; }
+/* 一段说明 + 一个开关：说明自己换行，开关始终贴在右边、和文字同一行 */
+.toggle-row { flex-wrap: nowrap; align-items: center; gap: 12px; margin: 14px 0; }
+.toggle-row > .small { flex: 1 1 auto; min-width: 0; }
+.toggle-row > .small.mono { flex: none; overflow-wrap: anywhere; }
+.toggle-row > .switch { flex: none; margin-left: auto; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .muted { color: var(--muted); }
@@ -94,9 +99,19 @@ label.field > span.lbl { display: block; font-size: 12px; color: var(--muted); m
 .dot.ok { background: var(--ok); }
 .dot.err { background: var(--danger); }
 
-.switch { position: relative; width: 40px; height: 22px; border-radius: 999px; background: var(--line); border: none; padding: 0; }
-.switch.on { background: var(--accent); }
-.switch i { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+.switch {
+  position: relative; flex: none; width: 40px; height: 22px; min-height: 0;
+  border-radius: 999px; background: var(--line); border: none; padding: 0;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.05);
+  -webkit-tap-highlight-color: transparent;
+  transition: background .16s;
+}
+.switch.on { background: var(--accent); box-shadow: none; }
+.switch i {
+  position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.28), 0 0 1px rgba(0,0,0,.16);
+  transition: left .16s;
+}
 .switch.on i { left: 20px; }
 
 table { width: 100%; border-collapse: collapse; }
@@ -144,17 +159,23 @@ body.page-locked {
   .card-head .grow { flex: 1 1 auto; min-width: 0; }
   .card .mono { overflow-wrap: anywhere; }
 
-  /* 手指点得准 */
+  /* 手指点得准；开关不吃 36px 的按钮下限，否则轨道被拉高、圆点贴在上沿 */
   button { min-height: 36px; }
   button.ghost { min-height: 34px; padding: 4px 10px; }
-  .switch { width: 46px; height: 27px; flex: none; }
-  .switch i { width: 23px; height: 23px; }
-  .switch.on i { left: 21px; }
+  .switch {
+    width: 44px; height: 26px; min-height: 0; align-self: center;
+    border-radius: 999px; background: #dfe3ea;
+  }
+  .switch.on { background: var(--accent); }
+  .switch i { top: 2px; left: 2px; width: 22px; height: 22px; }
+  .switch.on i { left: 20px; }
 
   /* 表单：16px 是 iOS 不在聚焦时放大整页的门槛 */
   input, select, textarea { font-size: 16px; padding: 9px 10px; }
   select { padding-right: 6px; }
   label.field > span.lbl { font-size: 12.5px; }
+  /* 一行一个字段：手机上分两列会让两个框一高一低、宽窄不一 */
+  .grid { grid-template-columns: 1fr; gap: 10px; }
   .row { gap: 8px; }
   .row > .switch { margin-left: auto; }
   .pre { font-size: 11.5px; }
