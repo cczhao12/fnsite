@@ -63,6 +63,8 @@ export const api = {
     return request(`/logs/access${q ? '?' + q : ''}`)
   },
   eventLog: (limit = 200) => request(`/logs/events?limit=${limit}`),
+  clearLogs: (kind: 'access' | 'events' | 'all') =>
+    request('/logs/clear', { method: 'POST', body: JSON.stringify({ kind }) }),
 
   saveSettings: (s: any) => request('/settings', { method: 'PUT', body: JSON.stringify(s) }),
   agentState: () => request('/agent'),

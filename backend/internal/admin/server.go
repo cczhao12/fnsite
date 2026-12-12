@@ -181,6 +181,7 @@ func (s *Server) routes() {
 
 	m.HandleFunc("GET /api/v1/logs/access", s.handleAccessLog)
 	m.HandleFunc("GET /api/v1/logs/events", s.handleEventLog)
+	m.HandleFunc("POST /api/v1/logs/clear", s.handleLogsClear)
 
 	m.HandleFunc("PUT /api/v1/settings", s.handleSettingsUpdate)
 	m.HandleFunc("GET /api/v1/agent", s.handleAgentState)

@@ -243,3 +243,38 @@ func tailLines(path string, maxLines int) ([]string, error) {
 	}
 	return lines, nil
 }
+
+// ClearAccess 清空访问日志。
+//
+// 只截断不删除：Caddy 的 file writer 拿着已打开的 fd 一直在追加，
+// 删掉文件后它会继续往那个已 unlink 的 inode 里写，界面上就会「清了还是空的」直到下次滚动。
+// 截断到 0 字节后，O_APPEND 的写入会从文件头继续，新记录正常可见。
+func ClearAccess(dir string) (int, error) {
+	paths, err := filepath.Glob(filepath.Join(dir, "access*.jsonl"))
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, p := range paths {
+		if err := os.Truncate(p, 0); err != nil && !os.IsNotExist(err) {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// Clear 清空事件日志，返回被清掉的字节数（同样只截断）。
+func (l *EventLog) Clear() (int64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var size int64
+	if st, err := os.Stat(l.path); err == nil {
+		size = st.Size()
+	}
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return size, err
+	}
+	return size, f.Close()
+}

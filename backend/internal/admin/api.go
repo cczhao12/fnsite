@@ -686,6 +686,47 @@ func (s *Server) handleAccessLog(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
 }
 
+// handleLogsClear 清空访问日志 / 事件日志。
+//
+// 请求体 {"kind":"access"|"events"|"all"}，默认 access。清完写一条审计事件——
+// 否则「日志怎么突然没了」会成为下一个排查谜案。
+func (s *Server) handleLogsClear(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind string `json:"kind"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if in.Kind == "" {
+		in.Kind = "access"
+	}
+	if in.Kind != "access" && in.Kind != "events" && in.Kind != "all" {
+		writeErr(w, http.StatusBadRequest, "kind 只能是 access / events / all")
+		return
+	}
+	files, bytes := 0, int64(0)
+	if in.Kind == "access" || in.Kind == "all" {
+		n, err := ClearAccess(s.cfg.Store.LogsDir())
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "清空访问日志失败："+err.Error())
+			return
+		}
+		files += n
+	}
+	if in.Kind == "events" || in.Kind == "all" {
+		n, err := s.events.Clear()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "清空事件日志失败："+err.Error())
+			return
+		}
+		bytes += n
+	}
+	s.events.Add(Event{Actor: userOf(r.Context()).Name, Action: "logs.clear",
+		Target: in.Kind, Detail: fmt.Sprintf("清理 %d 个访问日志文件，事件日志 %d 字节", files, bytes), Result: "ok"})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "kind": in.Kind, "files": files, "bytes": bytes})
+}
+
 func (s *Server) handleEventLog(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	events, err := s.events.Tail(limit, r.URL.Query().Get("action"))

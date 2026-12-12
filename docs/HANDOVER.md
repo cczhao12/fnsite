@@ -166,6 +166,10 @@ all_pids()  # 匹配三类：run | core | admin  ← stop 必须按这个集合�
     折叠态一行省略号（手机两行 clamp），点「展开」看全文。逻辑在 `Logs.vue` 的 `openRows`，
     按行号记状态，自动刷新不会丢。新表格要折叠就照抄这套 class，别再自己写一套 clamp。
   - `.app` 的 `max-width` 是 1600：飞牛 App 的窗口能到 1500+ 宽，压到 1080 会两边各留一大片空白。
+  - 日志表的列宽可拖（`Logs.vue` 的 `cols` + `<colgroup>`，0 表示吃剩余宽度），存在
+    `localStorage['fnsite.logs.cols']`，双击分隔线或点「恢复默认列宽」重置。拖宽后表格允许
+    比容器宽，由 `.tbl-wrap { overflow-x: auto }` 横向滚动——别再写「等比压扁」那套，
+    压到 120px 的请求列会让表头和徽章叠在一起。手机端 colgroup 不生效（`min-width: 0 !important`）。
 - `vite.config.ts` 的 `base: './'` 不能改（网关挂在 `/app/fnsite/` 下）。
 
 ### 3.3 打包与脚本
@@ -236,8 +240,13 @@ DEL  /sites/{id}  /credentials/{id}  /certificates/{id}
 POST /credentials  /credentials/{id}/test  /certificates  /certificates/import
      /certificates/selfsigned  /certificates/{id}/retry  /snapshots/{id}/restore
      /agent/rotate
+POST /logs/clear                    （body {"kind":"access"|"events"|"all"}，写审计 logs.clear）
 GET  /certificates/{id}/export       （需 confirm=证书名，写审计，agent 禁止）
 ```
+
+清空日志**只截断不删除**：Caddy 的 file writer 一直握着 `access*.jsonl` 的 fd 在追加，
+删文件后它会继续往已 unlink 的 inode 里写，界面上就会出现「点了清空、刷新还是空的、但日志文件
+越写越大」的假象。`os.Truncate(p, 0)` 之后 O_APPEND 从头写，新记录正常可见。
 
 ---
 

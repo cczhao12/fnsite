@@ -17,6 +17,106 @@ function toggleRow(key: string) { openRows.value[key] = !openRows.value[key] }
 function isLong(e: any) { return (e.method + ' ' + (e.uri || '')).length > 42 }
 let timer: number | undefined
 
+// ---- 列宽：可拖，记住在浏览器里 ----
+// 0 表示「吃剩下的宽度」：访问日志是请求列，事件日志是详情列。
+type LogKey = 'access' | 'events'
+const DEF: Record<LogKey, number[]> = {
+  access: [172, 182, 0, 76, 90, 80, 168],
+  events: [172, 210, 210, 80, 0],
+}
+const customCols = ref(false)
+const cols = ref<Record<LogKey, number[]>>(loadCols())
+const wrapEl = ref<HTMLElement | null>(null)
+
+function loadCols() {
+  try {
+    const raw = localStorage.getItem('fnsite.logs.cols')
+    if (raw) {
+      const o = JSON.parse(raw)
+      if (Array.isArray(o?.access) && o.access.length === DEF.access.length &&
+          Array.isArray(o?.events) && o.events.length === DEF.events.length) {
+        customCols.value = true
+        return o as Record<LogKey, number[]>
+      }
+    }
+  } catch {}
+  return JSON.parse(JSON.stringify(DEF)) as Record<LogKey, number[]>
+}
+function saveCols() {
+  try {
+    localStorage.setItem('fnsite.logs.cols', JSON.stringify(cols.value))
+    customCols.value = true
+  } catch {}
+}
+function resetCols() {
+  cols.value = JSON.parse(JSON.stringify(DEF))
+  try { localStorage.removeItem('fnsite.logs.cols') } catch {}
+  customCols.value = false
+}
+
+// 单列宽度上下限：拖宽了就让表格横向滚动，不再把别的列压扁
+function clampWidth(_key: LogKey, _idx: number, want: number) {
+  return Math.max(56, Math.min(want, 900))
+}
+
+let drag: { key: LogKey; idx: number; x: number; w: number } | null = null
+function startDrag(ev: PointerEvent, key: LogKey, idx: number) {
+  drag = { key, idx, x: ev.clientX, w: cols.value[key][idx] }
+  document.body.classList.add('col-dragging')
+  window.addEventListener('pointermove', onDrag)
+  window.addEventListener('pointerup', endDrag)
+  window.addEventListener('pointercancel', endDrag)
+}
+function onDrag(ev: PointerEvent) {
+  if (!drag) return
+  cols.value[drag.key][drag.idx] = clampWidth(drag.key, drag.idx, Math.round(drag.w + ev.clientX - drag.x))
+}
+function endDrag() {
+  if (!drag) return
+  drag = null
+  document.body.classList.remove('col-dragging')
+  window.removeEventListener('pointermove', onDrag)
+  window.removeEventListener('pointerup', endDrag)
+  window.removeEventListener('pointercancel', endDrag)
+  saveCols()
+}
+
+// 窗口比列宽总和还窄时，表格按这个最小宽度渲染，由外层横向滚动——
+// 压在 120px 里挤成一列一个字，比滚动难看得多
+function minWidth(key: LogKey) {
+  return cols.value[key].reduce((s, w) => s + w, 0) + 220
+}
+
+// ---- 清空日志：点一下变「确认清空」，4 秒内不点自动还原 ----
+const confirming = ref(false)
+let confirmTimer: number | undefined
+function askClear() {
+  if (!confirming.value) {
+    confirming.value = true
+    window.clearTimeout(confirmTimer)
+    confirmTimer = window.setTimeout(() => { confirming.value = false }, 4000)
+    return
+  }
+  clearConfirmTimer()
+  doClear()
+}
+function clearConfirmTimer() {
+  confirming.value = false
+  window.clearTimeout(confirmTimer)
+}
+async function doClear() {
+  const kind = mode.value === 'access' ? 'access' : 'events'
+  try {
+    const r = await api.clearLogs(kind)
+    toast(kind === 'access' ? `已清空访问日志（${r.files} 个文件）` : '已清空事件日志')
+    if (kind === 'access') access.value = []
+    else events.value = []
+    await load()
+  } catch (e: any) {
+    toast(e.message || '清空失败', true)
+  }
+}
+
 async function loadAccess() {
   try {
     const r = await api.accessLog({ limit: '200', host: host.value, status: status.value })
@@ -46,7 +146,11 @@ onMounted(() => {
     if (auto.value) load()
   }, 2000)
 })
-onUnmounted(() => window.clearInterval(timer))
+onUnmounted(() => {
+  window.clearInterval(timer)
+  window.clearTimeout(confirmTimer)
+  document.body.classList.remove('col-dragging')
+})
 
 function fmt(ts: string) {
   if (!ts) return ''
@@ -78,6 +182,9 @@ async function copy(text: string) {
         <option value="events">事件 / 审计</option>
       </select>
       <button class="ghost" @click="load">刷新</button>
+      <button class="ghost" :class="{ danger: confirming }" @click="askClear">
+        {{ confirming ? '确认清空' : '清空' }}
+      </button>
       <label class="small muted"><input v-model="auto" type="checkbox" style="width: auto" /> 自动刷新</label>
     </div>
     <p v-if="err" class="small" style="color: var(--danger)">{{ err }}</p>
@@ -93,49 +200,85 @@ async function copy(text: string) {
           <option value="5xx">5xx</option>
         </select>
       </div>
+      <p class="hint-line">
+        拖表头右边缘可以调列宽，双击分隔线恢复默认
+        <a v-if="customCols" href="#" @click.prevent="resetCols">恢复默认列宽</a>
+      </p>
       <div v-if="!access.length" class="empty">暂无访问记录（访问一次站点后再看）</div>
-      <table v-else class="tbl-log">
-        <thead><tr><th>时间</th><th>域名</th><th>请求</th><th>状态</th><th>耗时</th><th>大小</th><th>来源 IP</th></tr></thead>
-        <tbody>
-          <tr v-for="(e, i) in access" :key="i">
-            <td class="num small">{{ fmt(e.ts) }}</td>
-            <td class="mono small">{{ e.host }}</td>
-            <td class="mono small req" :class="{ open: isOpen('a' + i) }"
-                :title="isLong(e) ? '点击展开完整请求' : ''">
-              <span class="req-text">{{ e.method }} {{ e.uri }}</span>
-              <button v-if="isLong(e)" class="req-toggle" @click="toggleRow('a' + i)">
-                {{ isOpen('a' + i) ? '收起' : '展开' }}
-              </button>
-            </td>
-            <td><span class="badge" :class="statusCls(e.status)">{{ e.status }}</span></td>
-            <td class="num">{{ Math.round(e.duration_ms) }} ms</td>
-            <td class="num">{{ e.size }}</td>
-            <td class="mono small">{{ e.remote_ip }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else ref="wrapEl" class="tbl-wrap">
+        <table class="tbl-log" :style="{ minWidth: minWidth('access') + 'px' }">
+          <colgroup>
+            <col v-for="(w, ci) in cols.access" :key="ci" :style="w ? { width: w + 'px' } : {}" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th v-for="(t, hi) in ['时间', '域名', '请求', '状态', '耗时', '大小', '来源 IP']" :key="t">
+                {{ t }}
+                <span v-if="hi < 6" class="col-grip" title="拖动调整列宽"
+                      @pointerdown.prevent="startDrag($event, 'access', hi)" @dblclick="resetCols" />
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(e, i) in access" :key="i">
+              <td class="num small">{{ fmt(e.ts) }}</td>
+              <td class="mono small ell" :title="e.host">{{ e.host }}</td>
+              <td class="mono small req" :class="{ open: isOpen('a' + i) }"
+                  :title="isLong(e) ? '点击展开完整请求' : ''">
+                <span class="req-text">{{ e.method }} {{ e.uri }}</span>
+                <button v-if="isLong(e)" class="req-toggle" @click="toggleRow('a' + i)">
+                  {{ isOpen('a' + i) ? '收起' : '展开' }}
+                </button>
+              </td>
+              <td><span class="badge" :class="statusCls(e.status)">{{ e.status }}</span></td>
+              <td class="num">{{ Math.round(e.duration_ms) }} ms</td>
+              <td class="num">{{ e.size }}</td>
+              <td class="mono small ell" :title="e.remote_ip">{{ e.remote_ip }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </template>
 
     <template v-else>
+      <p class="hint-line">
+        拖表头右边缘可以调列宽；「操作」「对象」过长时省略，悬停看全称
+        <a v-if="customCols" href="#" @click.prevent="resetCols">恢复默认列宽</a>
+      </p>
       <div v-if="!events.length" class="empty">暂无事件</div>
-      <table v-else class="tbl-log tbl-events">
-        <thead><tr><th>时间</th><th>操作</th><th>对象</th><th>结果</th><th>详情</th></tr></thead>
-        <tbody>
-          <tr v-for="(e, i) in events" :key="i">
-            <td class="num small">{{ fmt(e.ts) }}</td>
-            <td class="mono small">{{ e.action }}</td>
-            <td class="mono small">{{ e.target || '—' }}</td>
-            <td><span class="badge" :class="e.result === 'ok' ? 'ok' : e.result === 'error' ? 'err' : 'warn'">{{ e.result || '—' }}</span></td>
-            <td class="small req" :class="{ open: isOpen('e' + i) }"
-                :title="(e.detail || '').length > 60 ? '点击展开完整详情' : ''">
-              <span class="req-text">{{ e.detail }}</span>
-              <button v-if="(e.detail || '').length > 60" class="req-toggle" @click="toggleRow('e' + i)">
-                {{ isOpen('e' + i) ? '收起' : '展开' }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else ref="wrapEl" class="tbl-wrap">
+        <table class="tbl-log tbl-events" :style="{ minWidth: minWidth('events') + 'px' }">
+          <colgroup>
+            <col v-for="(w, ci) in cols.events" :key="ci" :style="w ? { width: w + 'px' } : {}" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th v-for="(t, hi) in ['时间', '操作', '对象', '结果', '详情']" :key="t">
+                {{ t }}
+                <span v-if="hi < 4" class="col-grip" title="拖动调整列宽"
+                      @pointerdown.prevent="startDrag($event, 'events', hi)" @dblclick="resetCols" />
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(e, i) in events" :key="i">
+              <td class="num small">{{ fmt(e.ts) }}</td>
+              <td class="mono small ell" :title="e.action + (e.actor ? ' · ' + e.actor : '')">
+                {{ e.action }}<span class="actor">{{ e.actor ? ' · ' + e.actor : '' }}</span>
+              </td>
+              <td class="mono small ell" :title="e.target || ''">{{ e.target || '—' }}</td>
+              <td><span class="badge" :class="e.result === 'ok' ? 'ok' : e.result === 'error' ? 'err' : 'warn'">{{ e.result || '—' }}</span></td>
+              <td class="small req" :class="{ open: isOpen('e' + i) }"
+                  :title="(e.detail || '').length > 60 ? '点击展开完整详情' : ''">
+                <span class="req-text">{{ e.detail }}</span>
+                <button v-if="(e.detail || '').length > 60" class="req-toggle" @click="toggleRow('e' + i)">
+                  {{ isOpen('e' + i) ? '收起' : '展开' }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </template>
   </div>
 </template>
