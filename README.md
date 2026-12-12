@@ -9,6 +9,9 @@
 **状态：已在自己 NAS 上安装运行。** 后端、前端、打包脚本、CI 都在仓库里。
 本地端到端验证见 `scripts/smoke.sh`（TLS 反代、SAN 完整性、HSTS、访问日志、快照回滚、UI 资源）。
 
+> **接手这个项目的 Agent 先读 [`docs/HANDOVER.md`](docs/HANDOVER.md)**：硬约束、代码地图、改需求的
+> 标准动作、26 个已踩过的坑、当前待办，一份文档够上手。
+
 English: fnSite is a native fnOS app that terminates HTTPS on a single port, routes by hostname to services on your NAS or LAN, and manages Let's Encrypt certificates automatically — **wildcard and apex in one certificate**, which is what most Caddy-based tools get wrong. It embeds the Caddy core, runs as a non-root uid, and builds entirely from source.
 
 ## 功能

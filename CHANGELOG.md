@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### Added
+- `docs/HANDOVER.md`：交接书——用户硬约束、运行时环境、代码地图、写路径说明、数据模型、
+  改需求的 checklist、26 个已踩过的坑（含守护测试）、当前待办。
 - M0 方案设计（`docs/M0-方案设计.md`）：选型、架构、第 5 章取舍、验收映射。
 - 上游溯源与继承边界（`docs/UPSTREAM.md`）。
 - `internal/model`：状态结构 + 校验（host:port 唯一、证书绑定、CIDR、域名规则）。
